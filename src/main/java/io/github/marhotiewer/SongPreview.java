@@ -79,8 +79,34 @@ public final class SongPreview implements AutoCloseable {
     };
 
     private volatile double volume = 0.6;
-    private Thread playing; // guarded by this
+    private Playback playing; // guarded by this
     private RankedMap current; // guarded by this
+
+    /**
+     * One preview being played. Stopping it does not rely on interrupting the thread alone: on
+     * Windows, writing to a sound line swallows the interrupt, so the music would play on. The
+     * flag is checked between chunks, and stopping the line also ends a write that is waiting.
+     */
+    private static final class Playback {
+        final Thread thread;
+        volatile boolean stopped;
+        volatile SourceDataLine line;
+
+        Playback(Runnable body) {
+            thread = new Thread(body, "song-preview");
+            thread.setDaemon(true);
+        }
+
+        void stop() {
+            stopped = true;
+            thread.interrupt(); // ends a download that is still running
+            SourceDataLine l = line;
+            if (l != null) {
+                l.stop();
+                l.flush();
+            }
+        }
+    }
 
     /** Volume 0..1 (perceived loudness: it is squared before the samples are scaled). */
     public void setVolume(double volume) {
@@ -101,10 +127,11 @@ public final class SongPreview implements AutoCloseable {
         stop();
         Listener l = listener != null ? listener : new Listener() { };
         current = map;
-        Thread t = new Thread(() -> run(map, l), "song-preview");
-        t.setDaemon(true);
-        playing = t;
-        t.start();
+        Playback[] self = new Playback[1];
+        Playback p = new Playback(() -> run(map, l, self[0]));
+        self[0] = p;
+        playing = p;
+        p.thread.start();
     }
 
     /** Plays the preview, or stops it when it is the one playing. */
@@ -115,7 +142,7 @@ public final class SongPreview implements AutoCloseable {
 
     /** Stops the preview, if any. Its listener gets {@link Listener#stopped}. */
     public synchronized void stop() {
-        if (playing != null) playing.interrupt();
+        if (playing != null) playing.stop();
         playing = null;
         current = null;
     }
@@ -128,20 +155,23 @@ public final class SongPreview implements AutoCloseable {
 
     // ---------------------------------------------------------------- playback thread
 
-    private void run(RankedMap map, Listener l) {
+    private void run(RankedMap map, Listener l, Playback self) {
         Exception error = null;
         try {
             safe(() -> l.loading(map));
             Pcm pcm = decode(download(map.previewUrl()));
-            play(pcm, map, l);
+            if (self.stopped) throw new InterruptedException();
+            play(pcm, map, l, self);
         } catch (InterruptedException e) {
             // stopped or replaced
         } catch (IOException | LineUnavailableException | RuntimeException e) {
-            error = e instanceof LineUnavailableException || e instanceof IllegalArgumentException
-                    ? new IOException("No sound device to play the preview on", e) : e;
+            if (!self.stopped) { // a stop can make the download or the line fail: that is no error
+                error = e instanceof LineUnavailableException || e instanceof IllegalArgumentException
+                        ? new IOException("No sound device to play the preview on", e) : e;
+            }
         } finally {
             synchronized (this) {
-                if (playing == Thread.currentThread()) {
+                if (playing == self) {
                     playing = null;
                     current = null;
                 }
@@ -212,11 +242,13 @@ public final class SongPreview implements AutoCloseable {
         return new Pcm(rate, Math.max(1, channels), samples);
     }
 
-    private void play(Pcm pcm, RankedMap map, Listener l) throws LineUnavailableException, InterruptedException {
+    private void play(Pcm pcm, RankedMap map, Listener l, Playback self) throws LineUnavailableException, InterruptedException {
         AudioFormat format = new AudioFormat(pcm.sampleRate(), 16, pcm.channels(), true, false);
         SourceDataLine line = AudioSystem.getSourceDataLine(format);
         line.open(format, pcm.sampleRate() * pcm.channels() / 5 * 2); // a 100 ms buffer: Stop is instant
+        self.line = line;
         try {
+            if (self.stopped) throw new InterruptedException(); // stopped while the line opened
             line.start();
             safe(() -> l.started(map, pcm.length()));
             int frames = pcm.frames();
@@ -224,7 +256,7 @@ public final class SongPreview implements AutoCloseable {
             byte[] buf = new byte[chunk * pcm.channels() * 2];
             long lastReport = 0;
             for (int frame = 0; frame < frames; frame += chunk) {
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                if (self.stopped) throw new InterruptedException();
                 int n = Math.min(chunk, frames - frame);
                 int bytes = fill(pcm, frame, n, buf, volume * volume);
                 line.write(buf, 0, bytes);
@@ -235,9 +267,11 @@ public final class SongPreview implements AutoCloseable {
                     safe(() -> l.progress(map, done));
                 }
             }
+            if (self.stopped) throw new InterruptedException();
             line.drain();
             safe(() -> l.progress(map, 1));
         } finally {
+            self.line = null;
             line.stop();
             line.flush();
             line.close();
