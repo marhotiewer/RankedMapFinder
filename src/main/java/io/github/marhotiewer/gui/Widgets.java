@@ -15,6 +15,7 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.FontMetrics;
@@ -23,6 +24,7 @@ import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Image;
+import java.awt.Insets;
 import java.awt.LayoutManager;
 import java.awt.Rectangle;
 import java.awt.TexturePaint;
@@ -109,8 +111,11 @@ final class Widgets {
         }
 
         void applyStyle() {
-            putClientProperty("FlatLaf.style", "font: bold; foreground: #FFFFFF; disabledText: #FFFFFFAA;"
-                    + "borderWidth: 0; focusWidth: 0; background: " + hex(Theme.accent()) + ";");
+            // disabled: the accent faded into the page, so it stays visible on light and dark cards
+            Color faded = Theme.mix(Theme.accent(), Theme.card(), Theme.isDark() ? 0.55 : 0.6);
+            putClientProperty("FlatLaf.style", "font: bold; foreground: #FFFFFF; disabledText: #FFFFFFCC;"
+                    + "borderWidth: 0; focusWidth: 0; background: " + hex(Theme.accent()) + ";"
+                    + "disabledBackground: " + hex(faded) + ";");
         }
 
         @Override
@@ -268,12 +273,91 @@ final class Widgets {
     /** A card with a title row (title on the left, optional component on the right) above its body. */
     static Card card(String title, JComponent right, JComponent body) {
         Card c = new Card();
-        JPanel head = transparent(new BorderLayout(px(Theme.GAP), 0));
-        head.add(heading(title), BorderLayout.WEST);
-        if (right != null) head.add(right, BorderLayout.EAST);
+        JPanel head = transparent(new HeaderLayout());
+        head.add(heading(title));
+        if (right != null) head.add(right);
         c.add(head, BorderLayout.NORTH);
         c.add(body, BorderLayout.CENTER);
         return c;
+    }
+
+    /**
+     * A card's title row: the title on the left at its full width, the second component on the
+     * right in what is left (a label there ends with "…" rather than running into the title).
+     */
+    static final class HeaderLayout implements LayoutManager {
+        private final boolean shrinkFirst;
+
+        HeaderLayout() {
+            this(false);
+        }
+
+        /** @param shrinkFirst give the second component its full width and the first what is left */
+        HeaderLayout(boolean shrinkFirst) {
+            this.shrinkFirst = shrinkFirst;
+        }
+
+        @Override
+        public void addLayoutComponent(String name, Component comp) {
+        }
+
+        @Override
+        public void removeLayoutComponent(Component comp) {
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container parent) {
+            int w = 0;
+            int h = 0;
+            for (Component c : parent.getComponents()) {
+                Dimension d = c.getPreferredSize();
+                w += d.width;
+                h = Math.max(h, d.height);
+            }
+            Insets in = parent.getInsets();
+            return new Dimension(w + px(Theme.GAP) + in.left + in.right, h + in.top + in.bottom);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container parent) {
+            Dimension d = preferredLayoutSize(parent);
+            return new Dimension(0, d.height);
+        }
+
+        @Override
+        public void layoutContainer(Container parent) {
+            Insets in = parent.getInsets();
+            int x = in.left;
+            int w = parent.getWidth() - in.left - in.right;
+            int h = parent.getHeight() - in.top - in.bottom;
+            Component[] cs = parent.getComponents();
+            if (cs.length == 0) return;
+            if (shrinkFirst && cs.length > 1) {
+                Dimension r = cs[1].getPreferredSize();
+                int rw = Math.min(r.width, w);
+                cs[1].setBounds(x + w - rw, in.top + (h - r.height) / 2, rw, r.height);
+                Dimension l = cs[0].getPreferredSize();
+                int lw = Math.max(0, Math.min(l.width, w - rw - px(Theme.GAP)));
+                cs[0].setBounds(x, in.top + (h - l.height) / 2, lw, l.height);
+                return;
+            }
+            Dimension t = cs[0].getPreferredSize();
+            int tw = Math.min(t.width, w);
+            cs[0].setBounds(x, in.top + (h - t.height) / 2, tw, t.height);
+            if (cs.length > 1) {
+                Dimension r = cs[1].getPreferredSize();
+                int rw = Math.max(0, Math.min(r.width, w - tw - px(Theme.GAP)));
+                cs[1].setBounds(x + w - rw, in.top + (h - r.height) / 2, rw, r.height);
+            }
+        }
+    }
+
+    /** A bar under a list: text on the left that gives way ("…") to the buttons on the right. */
+    static JPanel footer(JComponent left, JComponent right) {
+        JPanel bar = transparent(new HeaderLayout(true));
+        bar.add(left);
+        bar.add(right);
+        return bar;
     }
 
     // ---------------------------------------------------------------- pill

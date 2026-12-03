@@ -123,15 +123,23 @@ final class ClimbPage extends Page {
         tableCard.add(scroll, BorderLayout.CENTER);
 
         Widgets.Card chartCard = Widgets.card("The climb", null, chart);
-        chartCard.setPreferredSize(new Dimension(px(360), px(300)));
 
-        JPanel center = Widgets.transparent(new BorderLayout(px(SECTION), 0));
+        // the graph takes a third of the width (within limits), the table the rest
+        JPanel center = Widgets.transparent(new BorderLayout(px(SECTION), 0) {
+            @Override
+            public void layoutContainer(java.awt.Container parent) {
+                int w = Math.max(px(260), Math.min(px(440), (int) (parent.getWidth() * 0.32)));
+                chartCard.setPreferredSize(new Dimension(w, px(300)));
+                // in a narrow window the table needs the room more than the graph
+                chartCard.setVisible(parent.getWidth() >= px(880));
+                super.layoutContainer(parent);
+            }
+        });
         center.add(tableCard, BorderLayout.CENTER);
         center.add(chartCard, BorderLayout.EAST);
 
-        JPanel bottom = Widgets.transparent(new BorderLayout(px(GAP), 0));
-        bottom.add(Widgets.dim("Click a cover or press Space to hear a map · double-click to copy its !bsr"), BorderLayout.WEST);
-        bottom.add(Widgets.row(GAP, queueAll, copyAll), BorderLayout.EAST);
+        JPanel bottom = Widgets.footer(Widgets.dim("Click a cover or press Space to hear a map  ·  double-click to copy its !bsr"),
+                Widgets.row(GAP, queueAll, copyAll));
 
         JPanel content = Widgets.transparent(new BorderLayout(0, px(SECTION - 4)));
         content.setBorder(Theme.pad(4, MARGIN, MARGIN - 4, MARGIN));
@@ -265,8 +273,8 @@ final class ClimbPage extends Page {
         table.setFillsViewportHeight(true);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.getTableHeader().setReorderingAllowed(false);
-        int[] widths = {40, 64, 300, 110, 70, 80, 80, 80};
-        int[] minimums = {40, 64, 160, 96, 60, 76, 64, 70};
+        int[] widths = {36, 64, 300, 100, 76, 84, 70, 76};
+        int[] minimums = {32, 64, 140, 92, 70, 76, 58, 66};
         for (int i = 0; i < widths.length; i++) {
             TableColumn col = table.getColumnModel().getColumn(i);
             col.setPreferredWidth(px(widths[i]));
@@ -343,7 +351,7 @@ final class ClimbPage extends Page {
 
         @Override
         void paintCell(Graphics2D g) {
-            text(g, text.apply((ClimbPlanner.Step) value), px(8), Theme.font(dim ? Font.PLAIN : Font.BOLD, -1), dim ? dimFg() : fg());
+            value(g, text.apply((ClimbPlanner.Step) value), dim);
         }
     }
 
@@ -401,20 +409,17 @@ final class ClimbPage extends Page {
             double slot = (double) plot.width / n;
             FontMetrics fm = g.getFontMetrics();
 
-            // rivals as dashed lines with their names, skipping a name that would overlap the last
-            int lastLabel = Integer.MAX_VALUE;
+            // rivals as dashed lines; their names from the top down, players too close together
+            // to label share one label ("Name and 2 more")
+            double reached = steps.getLast().total();
+            int lastLine = Integer.MIN_VALUE;
             for (Player rival : rivals) {
                 int ry = yOf(plot, y, rival.pp() - myPp, false);
-                boolean passed = steps.getLast().total() >= rival.pp() - myPp;
-                g.setColor(passed ? Charts.good() : Theme.dim());
+                if (ry == lastLine) continue;
+                lastLine = ry;
+                g.setColor(Theme.withAlpha(reached >= rival.pp() - myPp ? Charts.good() : Theme.dim(), 200));
                 dashed(g, plot.x, ry, plot.x + plot.width, ry);
-                String name = rival.name() + (passed ? " ✓" : "");
-                if (lastLabel - ry >= fm.getHeight()) {
-                    g.drawString(Theme.ellipsize(name, fm, plot.width / 2), plot.x + px(4), ry - px(3));
-                    lastLabel = ry;
-                }
             }
-
             // the climb: one step per map
             Path2D path = new Path2D.Double();
             path.moveTo(plot.x, yOf(plot, y, 0, false));
@@ -443,6 +448,29 @@ final class ClimbPage extends Page {
                 g.drawOval(xs[i] - d / 2, yNow - d / 2, d, d);
             }
             g.setStroke(new BasicStroke(1f));
+            // names on top of everything, so they stay readable where the climb crosses them
+            int labelH = fm.getHeight();
+            List<Player> byPp = new java.util.ArrayList<>(rivals);
+            java.util.Collections.reverse(byPp);
+            int i0 = 0;
+            while (i0 < byPp.size()) {
+                Player first = byPp.get(i0);
+                int ry = yOf(plot, y, first.pp() - myPp, false);
+                int i1 = i0 + 1;
+                while (i1 < byPp.size() && yOf(plot, y, byPp.get(i1).pp() - myPp, false) - ry < labelH + px(2)) i1++;
+                boolean passed = reached >= first.pp() - myPp;
+                String name = first.name() + (i1 - i0 > 1 ? " and " + (i1 - i0 - 1) + " more" : "") + (passed ? "  ✓" : "");
+                String text = Theme.ellipsize(name, fm, plot.width * 2 / 3);
+                int tw = fm.stringWidth(text);
+                int tx = plot.x + plot.width - tw - px(6);
+                int ty = Math.max(plot.y + fm.getAscent(), ry - px(4));
+                g.setColor(Theme.withAlpha(Theme.card(), 220));
+                g.fillRoundRect(tx - px(4), ty - fm.getAscent(), tw + px(8), fm.getAscent() + fm.getDescent(), px(6), px(6));
+                g.setColor(passed ? Charts.good() : Theme.dim());
+                g.drawString(text, tx, ty);
+                i0 = i1;
+            }
+
             g.setColor(Theme.dim());
             int ly = plot.y + plot.height + px(4) + fm.getAscent();
             int every = Math.max(1, (int) Math.ceil(fm.stringWidth("25") * 2.0 / slot));

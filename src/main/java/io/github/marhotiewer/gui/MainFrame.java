@@ -125,7 +125,7 @@ final class MainFrame extends JFrame {
             if (change == AppState.Change.RESULT && current >= 0) pageSubtitle.setText(pages.get(current).subtitle());
         });
 
-        setMinimumSize(new Dimension(px(1000), px(640)));
+        setMinimumSize(new Dimension(px(1120), px(700)));
         restoreBounds();
         showPage(controller.hasPlayer() ? 1 : 0);
         refreshStatus();
@@ -200,6 +200,11 @@ final class MainFrame extends JFrame {
         pageSubtitle.setText(page.subtitle());
         for (NavItem n : navItems) n.repaint();
         page.shown();
+    }
+
+    /** Shows the page's subtitle again, for a page whose subtitle changed. */
+    void refreshSubtitle(Page page) {
+        if (current >= 0 && pages.get(current) == page) pageSubtitle.setText(page.subtitle());
     }
 
     /** Shows the page of this type. */
@@ -366,7 +371,7 @@ final class MainFrame extends JFrame {
     private final class Sidebar extends JPanel {
         Sidebar() {
             super(new BorderLayout());
-            setPreferredSize(new Dimension(px(232), 10));
+            setPreferredSize(new Dimension(px(244), 10));
             setBorder(Theme.pad(MARGIN, 14, SECTION, 14));
 
             JPanel brand = new JPanel() {

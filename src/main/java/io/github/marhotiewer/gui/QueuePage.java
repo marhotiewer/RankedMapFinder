@@ -145,7 +145,7 @@ final class QueuePage extends Page {
 
     @Override
     String subtitle() {
-        return "The maps to play next on stream  ·  Copy next puts the first request on the clipboard";
+        return "The maps to play next on stream, in order";
     }
 
     @Override
@@ -271,10 +271,12 @@ final class QueuePage extends Page {
         table.setFillsViewportHeight(true);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.getTableHeader().setReorderingAllowed(false);
-        int[] widths = {40, 64, 320, 110, 70, 90, 80, 80};
+        int[] widths = {36, 64, 320, 100, 76, 84, 70, 76};
+        int[] minimums = {32, 64, 150, 92, 70, 76, 58, 60};
         for (int i = 0; i < widths.length; i++) {
             TableColumn col = table.getColumnModel().getColumn(i);
             col.setPreferredWidth(px(widths[i]));
+            col.setMinWidth(px(minimums[i]));
             if (i <= 1) col.setMaxWidth(px(widths[i]));
         }
         TableCellRenderer leading = (t, v, sel, focus, row, col) -> {
@@ -344,7 +346,7 @@ final class QueuePage extends Page {
 
         @Override
         void paintCell(Graphics2D g) {
-            text(g, text.apply((Pick) value), px(8), Theme.font(dim ? Font.PLAIN : Font.BOLD, -1), dim ? dimFg() : fg());
+            value(g, text.apply((Pick) value), dim);
         }
     }
 }

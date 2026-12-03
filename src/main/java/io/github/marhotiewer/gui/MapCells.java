@@ -58,6 +58,20 @@ final class MapCells {
             return selected ? Theme.withAlpha(table.getSelectionForeground(), 190) : Theme.dim();
         }
 
+        /** pp gained: green wherever it shows. */
+        protected Color gainFg() {
+            return selected ? fg() : Charts.good();
+        }
+
+        /**
+         * One value in the look every table shares: plain and dimmed for secondary values, bold
+         * otherwise, and bold green for a gain ("+12.3").
+         */
+        protected void value(Graphics2D g, String text, boolean dim) {
+            boolean gain = !dim && text.startsWith("+");
+            text(g, text, px(6), Theme.font(dim ? Font.PLAIN : Font.BOLD, -1), dim ? dimFg() : gain ? gainFg() : fg());
+        }
+
         /** Draws one line of text vertically centered at x, ellipsized to the cell. */
         protected void text(Graphics2D g, String text, int x, Font font, Color color) {
             g.setFont(font);
@@ -286,5 +300,46 @@ final class MapCells {
 
     static RankedMap map(Object value) {
         return value instanceof MapFinder.Pick p ? p.map() : (RankedMap) value;
+    }
+
+    /**
+     * Hides columns, in the given order, while the columns' minimum widths do not fit the table's
+     * viewport, and shows them again when there is room; the rest keep their order.
+     */
+    static void dropColumnsWhenNarrow(JTable table, int... modelColumnsInDropOrder) {
+        javax.swing.table.TableColumnModel cm = table.getColumnModel();
+        java.util.List<javax.swing.table.TableColumn> all = new java.util.ArrayList<>();
+        for (int i = 0; i < cm.getColumnCount(); i++) all.add(cm.getColumn(i));
+        Runnable fit = new Runnable() {
+            private int lastWidth = -1;
+
+            @Override
+            public void run() {
+                java.awt.Container parent = table.getParent();
+                if (parent == null || parent.getWidth() <= 0 || parent.getWidth() == lastWidth) return;
+                lastWidth = parent.getWidth();
+                java.util.Set<Integer> hidden = new java.util.HashSet<>();
+                int needed = all.stream().mapToInt(javax.swing.table.TableColumn::getMinWidth).sum();
+                for (int drop : modelColumnsInDropOrder) {
+                    if (needed <= parent.getWidth()) break;
+                    hidden.add(drop);
+                    needed -= all.get(drop).getMinWidth();
+                }
+                java.util.List<javax.swing.table.TableColumn> want = all.stream()
+                        .filter(c -> !hidden.contains(c.getModelIndex())).toList();
+                java.util.List<javax.swing.table.TableColumn> have = new java.util.ArrayList<>();
+                for (int i = 0; i < cm.getColumnCount(); i++) have.add(cm.getColumn(i));
+                if (have.equals(want)) return;
+                for (javax.swing.table.TableColumn c : have) cm.removeColumn(c);
+                for (javax.swing.table.TableColumn c : want) cm.addColumn(c);
+            }
+        };
+        table.addHierarchyBoundsListener(new java.awt.event.HierarchyBoundsAdapter() {
+            @Override
+            public void ancestorResized(java.awt.event.HierarchyEvent e) {
+                fit.run();
+            }
+        });
+        table.addHierarchyListener(e -> fit.run());
     }
 }

@@ -57,7 +57,6 @@ final class StatsPage extends Page {
     private final AccuracyChart accuracyChart = new AccuracyChart();
     private final StyleChart styleChart = new StyleChart();
     private final GainChart gainChart = new GainChart();
-    private final JLabel activityText = Widgets.small(" ");
     private final ActivityChart activityChart = new ActivityChart();
 
     private final Timer refresh = new Timer(150, e -> rebuild());
@@ -75,11 +74,11 @@ final class StatsPage extends Page {
         columns.row(grid, 3, Widgets.card("Accuracy by star rating", Widgets.row(SECTION,
                         Charts.legend("Above expected", Theme::accent), Charts.legend("Below expected", Charts::weak),
                         Charts.legend("Expected", Theme::dim)), accuracyChart),
-                1, Widgets.card("Strengths by map style", null, styleChart));
+                1, Widgets.card("Strengths by style", null, styleChart));
         columns.row(grid, 3, Widgets.card("Where the pp is", Widgets.row(SECTION,
                         Charts.legend("Best map", Theme::accent), Charts.legend("Your range", () -> Theme.withAlpha(Theme.accent(),
                                 Theme.isDark() ? 40 : 28))), gainChart),
-                1, Widgets.card("Scores per week", activityText, activityChart));
+                1, Widgets.card("Scores per week", null, activityChart));
 
         add(Widgets.scroll(grid), BorderLayout.CENTER);
         ctx.state().addListener(change -> {
@@ -116,7 +115,7 @@ final class StatsPage extends Page {
         activityChart.update(r);
         if (r == null) {
             for (JLabel l : new JLabel[]{topPlay, topTen, recent, topAcc}) l.setText("–");
-            for (JLabel l : new JLabel[]{topPlayText, topTenText, recentText, topAccText, rankChange, activityText}) l.setText(" ");
+            for (JLabel l : new JLabel[]{topPlayText, topTenText, recentText, topAccText, rankChange}) l.setText(" ");
         } else {
             summary(r);
         }
@@ -129,23 +128,25 @@ final class StatsPage extends Page {
         PlayerApi.Score best = r.scores().isEmpty() ? null : r.scores().getFirst();
         Pick bestPick = best == null ? null : ctx.state().pick(best.mapKey());
         topPlay.setText(best == null ? "–" : Format.count(Math.round(best.pp())) + " pp");
-        topPlayText.setText(best == null ? " " : (bestPick != null ? bestPick.map().fullName() + "  ·  " : "")
-                + Format.accuracy(best.accuracy()));
+        topPlayText.setText(best == null ? " " : Format.accuracy(best.accuracy())
+                + (bestPick != null ? " on " + bestPick.map().fullName() : ""));
+        topPlayText.setToolTipText(bestPick == null ? null : bestPick.map().fullName());
 
         double[] pp = skill.ppList();
         double total = PpCalculator.weightedTotal(pp);
         double ten = PpCalculator.weightedTotal(java.util.Arrays.copyOf(pp, Math.min(10, pp.length)));
         topTen.setText(total > 0 ? Format.percent(ten / total) : "–");
-        topTenText.setText("of the weighted pp comes from the 10 best scores");
+        topTenText.setText("of the weighted pp");
+        topTenText.setToolTipText("How much of the weighted total pp the 10 best scores give");
 
         java.time.Instant monthAgo = java.time.Instant.now().minus(30, ChronoUnit.DAYS);
         long recentScores = r.scores().stream().filter(s -> s.timeSet() != null && s.timeSet().isAfter(monthAgo)).count();
         recent.setText(Format.count(recentScores));
-        recentText.setText(recentScores == 1 ? "ranked score set or improved" : "ranked scores set or improved");
+        recentText.setText(recentScores == 1 ? "score set or improved" : "scores set or improved");
 
         double acc = r.scores().stream().limit(50).mapToDouble(PlayerApi.Score::accuracy).filter(a -> a > 0).average().orElse(Double.NaN);
         topAcc.setText(Double.isNaN(acc) ? "–" : Format.accuracy(acc));
-        topAccText.setText("Average of the 50 best scores");
+        topAccText.setText("average of the best 50");
 
         List<PlayerApi.HistoryPoint> h = r.history();
         if (h.size() >= 2) {
@@ -157,9 +158,6 @@ final class StatsPage extends Page {
         } else {
             rankChange.setText(" ");
         }
-        int lastFour = activityChart.weeks.stream().skip(Math.max(0, activityChart.weeks.size() - 4))
-                .mapToInt(Insights.Week::scores).sum();
-        activityText.setText(Format.count(lastFour) + " in 4 weeks");
     }
 
     // ---------------------------------------------------------------- rank history
@@ -347,8 +345,9 @@ final class StatsPage extends Page {
             g.setColor(Theme.dim());
             for (double t : x.ticks()) {
                 int px = xOf(plot, x, t);
-                String s = Format.number(t) + "★";
-                g.drawString(s, px - fm.stringWidth(s) / 2, plot.y + plot.height + px(4) + fm.getAscent());
+                String s = Format.number(t) + " ★";
+                int sx = Math.max(0, Math.min(getWidth() - fm.stringWidth(s), px - fm.stringWidth(s) / 2));
+                g.drawString(s, sx, plot.y + plot.height + px(4) + fm.getAscent());
             }
 
             // comfort zone
@@ -486,7 +485,7 @@ final class StatsPage extends Page {
             g.setColor(Theme.withAlpha(Theme.text(), 80));
             g.drawLine(lineX, top, lineX, top + rowH * styles.size() - px(4));
             g.setColor(Theme.dim());
-            String note = "against the expected accuracy";
+            String note = Theme.ellipsize("against the expected accuracy", fm, getWidth());
             g.drawString(note, (getWidth() - fm.stringWidth(note)) / 2, getHeight() - fm.getDescent() - px(2));
         }
     }
@@ -637,6 +636,11 @@ final class StatsPage extends Page {
             if (weeks.isEmpty()) {
                 barX = new int[0];
                 empty(g, "Load a player");
+                return;
+            }
+            if (weeks.stream().allMatch(w -> w.scores() == 0)) {
+                barX = new int[0];
+                empty(g, "No recent scores");
                 return;
             }
             int max = Math.max(1, weeks.stream().mapToInt(Insights.Week::scores).max().orElse(1));

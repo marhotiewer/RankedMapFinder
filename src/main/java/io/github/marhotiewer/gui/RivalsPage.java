@@ -236,7 +236,7 @@ final class RivalsPage extends Page {
         style(rivalTable, 44, new String[]{"Global rank", null, "Rank in the player's country", "Total pp",
                         "How many pp the rival is ahead", "Average ranked accuracy",
                         "Ranked maps where the rival has the better score", "What matching the rival's best map is worth"},
-                new int[]{80, 220, 90, 90, 90, 90, 100, 160}, new int[]{64, 120, 70, 70, 70, 70, 80, 120});
+                new int[]{80, 220, 90, 100, 90, 90, 100, 160}, new int[]{64, 120, 70, 90, 76, 76, 86, 110});
         rivalTable.getColumnModel().getColumn(0).setCellRenderer(new MapMetricCell<Row>(r -> new MapMetricCell.Text(
                 "#" + Format.count(r.rival().rank()), false)));
         rivalTable.getColumnModel().getColumn(1).setCellRenderer(new NameCell());
@@ -377,7 +377,7 @@ final class RivalsPage extends Page {
         @SuppressWarnings("unchecked")
         void paintCell(Graphics2D g) {
             Text t = text.apply((T) value);
-            text(g, t.text(), px(6), Theme.font(t.dim() ? Font.PLAIN : Font.BOLD, -1), t.dim() ? dimFg() : fg());
+            value(g, t.text(), t.dim());
         }
     }
 

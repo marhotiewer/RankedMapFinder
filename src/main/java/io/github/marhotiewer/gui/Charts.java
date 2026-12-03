@@ -227,7 +227,7 @@ final class Charts {
 
     /** Green that reads well on the theme's cards. */
     static Color good() {
-        return Theme.isDark() ? Theme.SUCCESS : Theme.mix(Theme.SUCCESS, Color.BLACK, 0.25);
+        return Theme.isDark() ? Theme.SUCCESS : Theme.mix(Theme.SUCCESS, Color.BLACK, 0.3);
     }
 
     /** Amber for "below what you usually do". */

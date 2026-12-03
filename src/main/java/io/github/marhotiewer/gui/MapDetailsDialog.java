@@ -197,6 +197,8 @@ final class MapDetailsDialog extends JDialog {
             c.gridy = ++y;
             c.weightx = 0;
             c.gridx = 0;
+            c.anchor = GridBagConstraints.WEST;
+            c.insets = new Insets(px(3), 0, px(3), px(SECTION));
             JLabel name = new JLabel(r.rival().name());
             name.setFont(Theme.font(Font.BOLD, 0));
             grid.add(name, c);
@@ -210,10 +212,12 @@ final class MapDetailsDialog extends JDialog {
             c.gridx = 4;
             double gain = result == null ? 0 : result.skill().gain(myPp, r.score().pp());
             JLabel g = new JLabel(gain >= 0.05 ? String.format(Locale.ROOT, "+%.1f pp", gain) : NONE);
-            if (gain >= 0.05) g.setForeground(Theme.isDark() ? Theme.SUCCESS : Theme.mix(Theme.SUCCESS, Color.BLACK, 0.3));
+            if (gain >= 0.05) g.setForeground(Charts.good());
             grid.add(g, c);
             c.gridx = 5;
             c.weightx = 1;
+            c.anchor = GridBagConstraints.EAST;
+            c.insets = new Insets(px(3), 0, px(3), 0);
             grid.add(Widgets.flat("Profile", Icons.of(Icons.Kind.LINK, 14), () -> MapActions.browse(ctx, r.rival().profileUrl())), c);
         }
         if (pick.rivals().isEmpty()) {
@@ -244,15 +248,16 @@ final class MapDetailsDialog extends JDialog {
         List<double[]> steps = new ArrayList<>(); // {accuracy, gain}
         String target = "";
         if (result != null) {
-            // around the expected accuracy, or above the player's own score when that is better
-            double center = pick.expectedAcc();
-            if (pick.played() && pick.myScore().accuracy() > center) {
-                center = Math.ceil(pick.myScore().accuracy() * 200 + 1e-9) / 200; // the next 0.5% step
-            }
-            double best = Math.min(0.995, center + 0.025);
-            for (int k = -3; k <= 5; k++) {
-                double acc = Math.round((center + k * 0.005) * 1000) / 1000.0;
-                if (acc > best || acc < 0.6) continue;
+            // around the expected accuracy in steps of 0.5%; when the player's own score is
+            // already better, from just above it in steps of 0.25%, as only those gain anything
+            boolean beyond = pick.played() && pick.myScore().accuracy() >= pick.expectedAcc();
+            double step = beyond ? 0.0025 : 0.005;
+            double first = beyond ? Math.ceil(pick.myScore().accuracy() / step + 1e-6) * step
+                    : pick.expectedAcc() - 3 * step;
+            for (int k = 0; k < 9; k++) {
+                double acc = Math.round((first + k * step) * 10000) / 10000.0;
+                if (acc > 0.995 + 1e-9) break;
+                if (acc < 0.6) continue;
                 steps.add(new double[]{acc, gainAt(result, acc)});
             }
             io.github.marhotiewer.PlayerApi.Player me = result.player();
@@ -323,11 +328,11 @@ final class MapDetailsDialog extends JDialog {
             int barW = Math.min(px(54), slot - px(10));
             int bottom = getHeight() - fm.getHeight() - px(4);
             int top = fm.getHeight() + px(2);
-            Color green = Theme.isDark() ? Theme.SUCCESS : Theme.mix(Theme.SUCCESS, Color.BLACK, 0.3);
+            Color green = Charts.good();
             for (int i = 0; i < n; i++) {
                 double acc = steps.get(i)[0];
                 double gain = steps.get(i)[1];
-                boolean isExpected = Math.abs(acc - Math.round(expected * 1000) / 1000.0) < 1e-9;
+                boolean isExpected = Math.abs(acc - expected) < 1e-4;
                 int x = i * slot + (slot - barW) / 2;
                 int h = (int) Math.round((bottom - top) * gain / max);
                 g2.setColor(isExpected ? Theme.accent() : Theme.withAlpha(Theme.accent(), Theme.isDark() ? 90 : 70));
@@ -339,7 +344,8 @@ final class MapDetailsDialog extends JDialog {
                 Theme.drawCentered(g2, value, i * slot, bottom - Math.max(px(3), h) - fm.getHeight() - px(2), slot, fm.getHeight());
                 g2.setFont(Theme.font(isExpected ? Font.BOLD : Font.PLAIN, -2));
                 g2.setColor(isExpected ? Theme.text() : Theme.dim());
-                Theme.drawCentered(g2, String.format(Locale.ROOT, "%.1f%%", acc * 100), i * slot, bottom + px(4), slot, fm.getHeight());
+                String label = Math.abs(acc * 1000 - Math.rint(acc * 1000)) < 1e-6 ? "%.1f%%" : "%.2f%%";
+                Theme.drawCentered(g2, String.format(Locale.ROOT, label, acc * 100), i * slot, bottom + px(4), slot, fm.getHeight());
             }
             g2.dispose();
         }

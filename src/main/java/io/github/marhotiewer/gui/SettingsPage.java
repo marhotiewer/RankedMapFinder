@@ -226,8 +226,7 @@ final class SettingsPage extends Page {
 
         Form f = new Form();
         f.row("Volume", Widgets.row(GAP, volume, percent, test), null);
-        f.row("While browsing", onSelect, "Walk through a list with the arrow keys and hear every song."
-                + " Otherwise click a cover or press Space. Esc stops the preview anywhere.");
+        f.row("While browsing", onSelect, "Move through a list with the arrow keys to hear each map. Esc stops it.");
         return Widgets.card("Song previews", null, f.panel);
     }
 

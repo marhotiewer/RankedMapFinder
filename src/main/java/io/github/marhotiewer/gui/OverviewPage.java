@@ -95,6 +95,18 @@ final class OverviewPage extends Page {
             if (change == AppState.Change.JOB) updateHeroButtons();
         });
         ctx.covers().addListener(topPicks::repaint);
+        // a tile's height follows its width, so lay the page out again when the width changes
+        topPicks.addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int lastWidth = -1;
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                if (topPicks.getWidth() != lastWidth) {
+                    lastWidth = topPicks.getWidth();
+                    javax.swing.SwingUtilities.invokeLater(topPicks::revalidate);
+                }
+            }
+        });
         ctx.previews().addListener(topPicks::repaint);
         rebuild();
     }
@@ -154,7 +166,7 @@ final class OverviewPage extends Page {
 
     private JComponent chartLegend() {
         return Widgets.row(SECTION, legend("Played", Theme::accent), legend("Not played", Theme::track),
-                legend("Comfort zone", () -> Theme.withAlpha(Theme.accent(), Theme.isDark() ? 40 : 28)));
+                legend("Your star range", () -> Theme.withAlpha(Theme.accent(), Theme.isDark() ? 70 : 50)));
     }
 
     private static JComponent legend(String text, java.util.function.Supplier<Color> color) {
@@ -216,14 +228,16 @@ final class OverviewPage extends Page {
                 + (p.countryRank() > 0 && !p.country().isEmpty() ? "  ·  #" + Format.count(p.countryRank()) + " in " + p.country() : "")
                 + "  ·  " + Format.count(Math.round(p.pp())) + " pp<br>"
                 + Format.plural(skill.scoreCount(), "ranked score", "ranked scores") + " on " + r.request().platform().displayName()
-                + "  ·  loaded " + Format.ago(r.loadedAt()) + "</html>");
+                + "</html>");
         updateHeroButtons();
 
         // comfort zone
         Category.Filter f = s.filter();
         rangeValue.setText(Format.stars(skill.comfortFloor()) + " – " + Format.stars(skill.peakStars()) + " ★");
-        rangeText.setText("Usually " + Format.stars(skill.typicalStars()) + " ★  ·  expects "
-                + Format.accuracy(skill.expectedAccuracy(skill.typicalStars())) + " there");
+        rangeText.setText("Usually " + Format.stars(skill.typicalStars()) + " ★ at "
+                + Format.accuracy(skill.expectedAccuracy(skill.typicalStars())));
+        rangeText.setToolTipText("The player usually plays " + Format.stars(skill.typicalStars())
+                + " ★ maps and can be expected to get " + Format.accuracy(skill.expectedAccuracy(skill.typicalStars())) + " there");
         rangeText2.setText("Suggesting " + Format.stars(f.minStars()) + " to " + Format.stars(f.maxStars()) + " ★"
                 + (Double.isNaN(s.minStarsSetting()) && Double.isNaN(s.maxStarsSetting()) ? "" : " (your choice)"));
 
@@ -237,7 +251,8 @@ final class OverviewPage extends Page {
             gainText.setText("No expected gains in this range");
         } else {
             gainValue.setText("+" + String.format(Locale.ROOT, "%.1f", gains.getFirst().gain()) + " pp");
-            gainText.setText("Best single map  ·  " + Format.plural(gains.size(), "map", "maps") + " with pp to gain");
+            gainText.setText("the most one map adds");
+            gainText.setToolTipText(Format.plural(gains.size(), "map adds", "maps add") + " pp at the expected accuracy");
         }
 
         // next rival
@@ -259,7 +274,8 @@ final class OverviewPage extends Page {
         long played = inRange.stream().filter(Pick::played).count();
         poolValue.setText(Format.count(played) + " / " + Format.count(inRange.size()));
         poolMeter.setFraction(inRange.isEmpty() ? 0 : (double) played / inRange.size());
-        poolText.setText("played  ·  ranked list from " + Format.ago(r.rankedListAt()));
+        poolText.setText("played in the star range");
+        poolText.setToolTipText("Ranked list from " + Format.ago(r.rankedListAt()));
 
         chart.update(r, s);
         rebuildTopPicks(Category.TOP_PICKS.select(r, f));
@@ -380,8 +396,11 @@ final class OverviewPage extends Page {
                 double to = Math.clamp(zoneTo, 0, STAR_BUCKETS);
                 int x0 = (int) Math.round(plotX + slot * from);
                 int x1 = (int) Math.round(plotX + slot * to);
-                g2.setColor(Theme.withAlpha(Theme.accent(), Theme.isDark() ? 40 : 28));
+                g2.setColor(Theme.withAlpha(Theme.accent(), Theme.isDark() ? 22 : 16));
                 g2.fillRoundRect(x0, plotTop - px(4), Math.max(px(4), x1 - x0), plotH + px(4), px(10), px(10));
+                // and marked under the axis, so it reads even where the bars cover it
+                g2.setColor(Theme.withAlpha(Theme.accent(), Theme.isDark() ? 70 : 50));
+                g2.fillRoundRect(x0, plotBottom + px(1), Math.max(px(4), x1 - x0), px(3), px(3), px(3));
             }
 
             // gridlines with labels
@@ -424,13 +443,14 @@ final class OverviewPage extends Page {
     }
 
     /** A top pick: cover, name, difficulty and pp gain; click to copy its request, right-click for details. */
+    private static final int TILE = 160; // the widest a top pick's cover gets, unscaled
+
     private final class PickTile extends javax.swing.JComponent {
         private final Pick pick;
         private boolean hover;
 
         PickTile(Pick pick) {
             this.pick = pick;
-            setPreferredSize(new Dimension(px(120), px(190)));
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText("<html><b>" + pick.map().fullName().replace("&", "&amp;").replace("<", "&lt;") + "</b><br>"
                     + Category.TOP_PICKS.reason(pick, ctx.state().result()) + "<br><i>Click to copy "
@@ -458,9 +478,17 @@ final class OverviewPage extends Page {
             });
         }
 
+        /** As tall as the cover at this width plus two lines of text. */
+        @Override
+        public Dimension getPreferredSize() {
+            int w = getWidth() > 0 ? getWidth() : px(120);
+            int text = getFontMetrics(Theme.font(Font.BOLD, -1)).getHeight() + getFontMetrics(Theme.font(Font.PLAIN, -2)).getHeight();
+            return new Dimension(px(120), Math.min(w, px(TILE)) - px(12) + px(6) + px(8) + text + px(8));
+        }
+
         /** The play button's center and radius on the cover: {x, y, r}. */
         private int[] playButton() {
-            int size = Math.min(getWidth(), px(120));
+            int size = Math.min(getWidth(), px(TILE));
             int inset = px(6);
             int cover = size - 2 * inset;
             int r = px(15);
@@ -477,7 +505,7 @@ final class OverviewPage extends Page {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = Theme.smooth((Graphics2D) g.create());
             int w = getWidth();
-            int size = Math.min(w, px(120));
+            int size = Math.min(w, px(TILE));
             int x = (w - size) / 2;
             if (hover) {
                 g2.setColor(Theme.cardHover());

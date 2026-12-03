@@ -109,7 +109,6 @@ final class MapsPage extends Page {
     private final TableRowSorter<PickModel> sorter = new TableRowSorter<>(model);
 
     private Category category;
-    private final JLabel description = Widgets.dim(" ");
     private final JTextField search = new JTextField();
     private final JSpinner minStars = new JSpinner(new SpinnerNumberModel(0.0, 0.0, 20.0, 0.1));
     private final JSpinner maxStars = new JSpinner(new SpinnerNumberModel(20.0, 0.0, 20.0, 0.1));
@@ -162,9 +161,7 @@ final class MapsPage extends Page {
         top.add(categoryBar(), BorderLayout.NORTH);
         top.add(filterBar(), BorderLayout.SOUTH);
 
-        JPanel bottom = Widgets.transparent(new BorderLayout(px(GAP), 0));
-        bottom.add(countLabel, BorderLayout.WEST);
-        bottom.add(Widgets.row(GAP, surpriseButton, hideButton, queueButton, copyButton), BorderLayout.EAST);
+        JPanel bottom = Widgets.footer(countLabel, Widgets.row(GAP, surpriseButton, hideButton, queueButton, copyButton));
 
         JPanel content = Widgets.transparent(new BorderLayout(0, px(SECTION - 4)));
         content.setBorder(Theme.pad(4, MARGIN, MARGIN - 4, MARGIN));
@@ -199,8 +196,7 @@ final class MapsPage extends Page {
     @Override
     String subtitle() {
         MapFinder.Result r = ctx.state().result();
-        return r == null ? "Ranked maps worth playing" : "Ranked " + r.request().platform().displayName() + " maps for "
-                + r.player().name() + "  ·  double-click a map to copy its !bsr";
+        return r == null ? "Ranked maps worth playing" : category.description();
     }
 
     @Override
@@ -221,7 +217,6 @@ final class MapsPage extends Page {
         });
         JPanel bar = Widgets.transparent(new BorderLayout(px(SECTION), 0));
         bar.add(segments, BorderLayout.WEST);
-        bar.add(description, BorderLayout.CENTER);
         return bar;
     }
 
@@ -292,7 +287,7 @@ final class MapsPage extends Page {
     // ---------------------------------------------------------------- list
 
     private void rebuild() {
-        description.setText(category.description());
+        if (ctx.frame() != null) ctx.frame().refreshSubtitle(this);
         MapFinder.Result r = ctx.state().result();
         List<String> selected = selection().stream().map(p -> p.map().mapKey()).toList();
         model.setRows(r == null ? List.of() : category.select(r, ctx.state().filter()));
@@ -318,7 +313,8 @@ final class MapsPage extends Page {
         Category.Filter f = ctx.state().filter();
         int hidden = ctx.state().hidden().size();
         countLabel.setText(Format.plural(model.rows.size(), "map", "maps") + "  ·  " + Format.stars(f.minStars()) + " to "
-                + Format.stars(f.maxStars()) + " ★" + (hidden > 0 && !f.showHidden() ? "  ·  " + Format.count(hidden) + " hidden" : ""));
+                + Format.stars(f.maxStars()) + " ★" + (hidden > 0 && !f.showHidden() ? "  ·  " + Format.count(hidden) + " hidden" : "")
+                + "  ·  double-click to copy the !bsr");
     }
 
     /** The selected picks, in view order. */
@@ -409,14 +405,16 @@ final class MapsPage extends Page {
             if (!e.getValueIsAdjusting()) updateButtons();
         });
 
-        int[] widths = {64, 310, 110, 70, 56, 76, 80, 96, 64, 270, 70};
-        int[] minimum = {64, 140, 92, 64, 48, 70, 74, 90, 58, 120, 62};
+        int[] widths = {64, 310, 110, 76, 56, 76, 80, 96, 64, 270, 70};
+        int[] minimum = {64, 150, 92, 70, 48, 70, 74, 90, 58, 120, 62};
         for (int i = 0; i < widths.length; i++) {
             TableColumn col = table.getColumnModel().getColumn(i);
             col.setPreferredWidth(px(widths[i]));
             col.setMinWidth(px(minimum[i]));
             if (i == COVER) col.setMaxWidth(px(widths[i]));
         }
+        // in a narrow window, the columns that matter least step aside (the tooltip still has them)
+        MapCells.dropColumnsWhenNarrow(table, WHY, TECH, RIVALS);
 
         // headers left aligned like the cells (asks the LaF's renderer each time, so theme switches keep working)
         TableCellRenderer leading = (t, v, sel, focus, row, col) -> {
@@ -610,7 +608,7 @@ final class MapsPage extends Page {
         @Override
         void paintCell(Graphics2D g) {
             Pick p = (Pick) value;
-            text(g, text.apply(p), px(6), Theme.font(dim ? Font.PLAIN : Font.BOLD, -1), dim ? dimFg() : fg());
+            value(g, text.apply(p), dim);
         }
     }
 
@@ -628,7 +626,7 @@ final class MapsPage extends Page {
                 text(g, "–", px(6), Theme.font(Font.BOLD, -1), dimFg());
                 return;
             }
-            Color green = selected ? fg() : Theme.isDark() ? Theme.SUCCESS : Theme.mix(Theme.SUCCESS, Color.BLACK, 0.3);
+            Color green = gainFg();
             String main = gain ? "+" + pp(p.gain()) : "–";
             if (!rival) {
                 text(g, main, px(6), Theme.font(Font.BOLD, -1), gain ? green : dimFg());
