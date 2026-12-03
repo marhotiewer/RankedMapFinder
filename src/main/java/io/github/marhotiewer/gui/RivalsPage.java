@@ -94,6 +94,7 @@ final class RivalsPage extends Page {
             switch (change) {
                 case RESULT, HIDDEN -> rebuild();
                 case JOB -> rivalTable.repaint();
+                case QUEUE -> duelTable.repaint();
                 default -> { }
             }
         });
@@ -283,8 +284,8 @@ final class RivalsPage extends Page {
                         "How much the player's total pp grows by matching the rival's score"},
                 new int[]{58, 300, 110, 70, 90, 90, 110}, new int[]{58, 140, 92, 60, 76, 76, 90});
         duelTable.getColumnModel().getColumn(0).setMaxWidth(px(58));
-        duelTable.getColumnModel().getColumn(0).setCellRenderer(new MapCells.CoverRenderer(ctx.covers()));
-        duelTable.getColumnModel().getColumn(1).setCellRenderer(new MapCells.MapRenderer(m -> false));
+        duelTable.getColumnModel().getColumn(0).setCellRenderer(new MapCells.CoverRenderer(ctx));
+        duelTable.getColumnModel().getColumn(1).setCellRenderer(new MapCells.MapRenderer(ctx));
         duelTable.getColumnModel().getColumn(2).setCellRenderer(new MapCells.DifficultyRenderer());
         duelTable.getColumnModel().getColumn(3).setCellRenderer(new MapCells.StarsRenderer());
         duelTable.getColumnModel().getColumn(4).setCellRenderer(new MapMetricCell<Duel>(d -> new MapMetricCell.Text(
@@ -297,12 +298,14 @@ final class RivalsPage extends Page {
         duelTable.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (javax.swing.SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && duelTable.rowAtPoint(e.getPoint()) >= 0) {
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && duelTable.rowAtPoint(e.getPoint()) >= 0
+                        && duelTable.columnAtPoint(e.getPoint()) != 0) {
                     copySelectedDuels();
                 }
             }
         });
-        duelTable.setToolTipText("Double-click a map to copy its !bsr request");
+        duelTable.setToolTipText("Double-click a map to copy its !bsr request · click the cover or press Space to hear it");
+        MapCells.installPreviews(ctx, duelTable, 0, row -> duels.rows.get(duelTable.convertRowIndexToModel(row)).pick().map());
     }
 
     // ---------------------------------------------------------------- models and cells

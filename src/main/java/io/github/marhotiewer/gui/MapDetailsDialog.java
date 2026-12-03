@@ -64,7 +64,10 @@ final class MapDetailsDialog extends JDialog {
         JPanel content = new JPanel(new BorderLayout(0, px(SECTION + 4)));
         content.setBorder(Theme.pad(MARGIN));
         content.add(header(), BorderLayout.NORTH);
-        content.add(rivals(), BorderLayout.CENTER);
+        JPanel middle = Widgets.transparent(new BorderLayout(0, px(SECTION)));
+        middle.add(ladder(), BorderLayout.NORTH);
+        middle.add(rivals(), BorderLayout.CENTER);
+        content.add(middle, BorderLayout.CENTER);
         content.add(buttons(), BorderLayout.SOUTH);
         setContentPane(content);
 
@@ -76,6 +79,15 @@ final class MapDetailsDialog extends JDialog {
             if (img != null) {
                 cover.image = CoverCache.scale(img, px(COVER) * 2);
                 cover.repaint();
+            }
+        });
+
+        Runnable repaintCover = cover::repaint;
+        ctx.previews().addListener(repaintCover);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                ctx.previews().removeListener(repaintCover);
             }
         });
 
@@ -223,6 +235,116 @@ final class MapDetailsDialog extends JDialog {
         return Widgets.card("Rivals ahead here", why.isEmpty() ? null : Widgets.dim(why), scroll);
     }
 
+    /**
+     * What the map adds at accuracies around the expected one, as bars, and the accuracy that
+     * would pass the next rival with this map alone.
+     */
+    private JComponent ladder() {
+        MapFinder.Result result = ctx.state().result();
+        List<double[]> steps = new ArrayList<>(); // {accuracy, gain}
+        String target = "";
+        if (result != null) {
+            // around the expected accuracy, or above the player's own score when that is better
+            double center = pick.expectedAcc();
+            if (pick.played() && pick.myScore().accuracy() > center) {
+                center = Math.ceil(pick.myScore().accuracy() * 200 + 1e-9) / 200; // the next 0.5% step
+            }
+            double best = Math.min(0.995, center + 0.025);
+            for (int k = -3; k <= 5; k++) {
+                double acc = Math.round((center + k * 0.005) * 1000) / 1000.0;
+                if (acc > best || acc < 0.6) continue;
+                steps.add(new double[]{acc, gainAt(result, acc)});
+            }
+            io.github.marhotiewer.PlayerApi.Player me = result.player();
+            io.github.marhotiewer.PlayerApi.Player next = result.rivals().stream().filter(r -> r.pp() > me.pp())
+                    .min(java.util.Comparator.comparingDouble(io.github.marhotiewer.PlayerApi.Player::pp)).orElse(null);
+            if (next != null) {
+                double gap = next.pp() - me.pp();
+                double need = accuracyFor(result, gap);
+                target = Double.isNaN(need) ? "Not enough to pass " + next.name() + " on its own"
+                        : "Pass " + next.name() + " with " + Format.accuracy(need);
+            }
+            if (steps.stream().allMatch(st -> st[1] < 0.05) && pick.played()) {
+                target = "Your " + Format.accuracy(pick.myScore().accuracy()) + " is already better than these";
+            }
+        }
+        return Widgets.card("What each accuracy is worth", target.isEmpty() ? null : Widgets.dim(target),
+                new Ladder(steps, pick.expectedAcc()));
+    }
+
+    /** The total pp gained by a score with this accuracy here (scaled from the real score if played). */
+    private double gainAt(MapFinder.Result result, double acc) {
+        double myPp = pick.played() ? pick.myScore().pp() : 0;
+        double pp = result.skill().ppAt(map, acc);
+        if (pick.played()) {
+            double atMine = result.skill().ppAt(map, pick.myScore().accuracy());
+            if (atMine > 0) pp = myPp * pp / atMine;
+        }
+        return Double.isNaN(pp) ? 0 : result.skill().gain(myPp, pp);
+    }
+
+    /** The lowest accuracy that gains this much, or NaN if even 99.5% does not. */
+    private double accuracyFor(MapFinder.Result result, double gain) {
+        if (gainAt(result, 0.995) < gain) return Double.NaN;
+        double lo = 0.6;
+        double hi = 0.995;
+        for (int i = 0; i < 30; i++) {
+            double mid = (lo + hi) / 2;
+            if (gainAt(result, mid) >= gain) hi = mid; else lo = mid;
+        }
+        return hi;
+    }
+
+    /** Bars of the pp gained per accuracy; the expected accuracy is highlighted. */
+    private static final class Ladder extends JComponent {
+        private final List<double[]> steps;
+        private final double expected;
+
+        Ladder(List<double[]> steps, double expected) {
+            this.steps = steps;
+            this.expected = expected;
+            setPreferredSize(new Dimension(px(500), px(steps.isEmpty() ? 24 : 96)));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = Theme.smooth((Graphics2D) g.create());
+            g2.setFont(Theme.font(Font.PLAIN, -2));
+            java.awt.FontMetrics fm = g2.getFontMetrics();
+            if (steps.isEmpty()) {
+                g2.setColor(Theme.dim());
+                g2.drawString("Load the player to see this.", 0, fm.getAscent());
+                g2.dispose();
+                return;
+            }
+            double max = Math.max(1, steps.stream().mapToDouble(s -> s[1]).max().orElse(1));
+            int n = steps.size();
+            int slot = getWidth() / n;
+            int barW = Math.min(px(54), slot - px(10));
+            int bottom = getHeight() - fm.getHeight() - px(4);
+            int top = fm.getHeight() + px(2);
+            Color green = Theme.isDark() ? Theme.SUCCESS : Theme.mix(Theme.SUCCESS, Color.BLACK, 0.3);
+            for (int i = 0; i < n; i++) {
+                double acc = steps.get(i)[0];
+                double gain = steps.get(i)[1];
+                boolean isExpected = Math.abs(acc - Math.round(expected * 1000) / 1000.0) < 1e-9;
+                int x = i * slot + (slot - barW) / 2;
+                int h = (int) Math.round((bottom - top) * gain / max);
+                g2.setColor(isExpected ? Theme.accent() : Theme.withAlpha(Theme.accent(), Theme.isDark() ? 90 : 70));
+                if (gain < 0.05) g2.setColor(Theme.track());
+                g2.fillRoundRect(x, bottom - Math.max(px(3), h), barW, Math.max(px(3), h), px(6), px(6));
+                String value = gain >= 0.05 ? "+" + String.format(Locale.ROOT, "%.1f", gain) : "0";
+                g2.setColor(gain >= 0.05 ? green : Theme.dim());
+                g2.setFont(Theme.font(Font.BOLD, -2));
+                Theme.drawCentered(g2, value, i * slot, bottom - Math.max(px(3), h) - fm.getHeight() - px(2), slot, fm.getHeight());
+                g2.setFont(Theme.font(isExpected ? Font.BOLD : Font.PLAIN, -2));
+                g2.setColor(isExpected ? Theme.text() : Theme.dim());
+                Theme.drawCentered(g2, String.format(Locale.ROOT, "%.1f%%", acc * 100), i * slot, bottom + px(4), slot, fm.getHeight());
+            }
+            g2.dispose();
+        }
+    }
+
     private JComponent buttons() {
         JPanel left = Widgets.row(GAP);
         left.add(Widgets.flat("BeatSaver", Icons.of(Icons.Kind.LINK, 14), () -> MapActions.openBeatSaver(ctx, map)));
@@ -237,6 +359,26 @@ final class MapDetailsDialog extends JDialog {
         });
         JButton copy = Widgets.primary("Copy !bsr", Icons.of(Icons.Kind.COPY, 16, Color.WHITE),
                 () -> MapActions.copyRequests(ctx, List.of(pick)));
+        boolean queued = ctx.state().isQueued(map.mapKey());
+        JButton queue = Widgets.button(queued ? "Queued" : "Queue", Icons.of(Icons.Kind.QUEUE, 16), () -> {
+            MapActions.queue(ctx, List.of(pick));
+            dispose();
+        });
+        queue.setEnabled(!queued);
+        JButton preview = Widgets.button("Preview", Icons.of(Icons.Kind.PLAY, 16), () -> ctx.previews().toggle(map));
+        Runnable previewLabel = () -> {
+            boolean on = ctx.previews().isActive(map);
+            preview.setText(on ? "Stop" : "Preview");
+            preview.setIcon(Icons.of(on ? Icons.Kind.STOP : Icons.Kind.PLAY, 16));
+        };
+        previewLabel.run();
+        ctx.previews().addListener(previewLabel);
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                ctx.previews().removeListener(previewLabel);
+            }
+        });
         copy.setEnabled(!map.key().isEmpty());
         JButton close = Widgets.button("Close", null, this::dispose);
         getRootPane().setDefaultButton(copy);
@@ -250,7 +392,7 @@ final class MapDetailsDialog extends JDialog {
 
         JPanel bar = Widgets.transparent(new BorderLayout(px(SECTION), 0));
         bar.add(left, BorderLayout.WEST);
-        bar.add(Widgets.row(GAP, hide, copy, close), BorderLayout.EAST);
+        bar.add(Widgets.row(GAP, preview, hide, queue, copy, close), BorderLayout.EAST);
         return bar;
     }
 
@@ -270,7 +412,7 @@ final class MapDetailsDialog extends JDialog {
         return field;
     }
 
-    /** The cover as a large rounded tile; a placeholder until it has loaded. */
+    /** The cover as a large rounded tile with a play button; a placeholder until it has loaded. */
     private final class CoverView extends JComponent {
         BufferedImage image;
 
@@ -278,12 +420,25 @@ final class MapDetailsDialog extends JDialog {
             Dimension d = new Dimension(px(COVER), px(COVER));
             setPreferredSize(d);
             setMinimumSize(d);
+            setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            setToolTipText("Play the song's preview");
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mousePressed(java.awt.event.MouseEvent e) {
+                    ctx.previews().toggle(map);
+                }
+            });
         }
 
         @Override
         protected void paintComponent(Graphics g) {
             int size = Math.min(getWidth(), getHeight());
-            Widgets.paintCover((Graphics2D) g, image, map.hash(), 0, 0, size, px(18));
+            Graphics2D g2 = Theme.smooth((Graphics2D) g.create());
+            Widgets.paintCover(g2, image, map.hash(), 0, 0, size, px(18));
+            boolean active = ctx.previews().isActive(map);
+            MapCells.paintPlayButton(g2, size / 2, size / 2, px(28), active, active ? ctx.previews().progress() : -1,
+                    ctx.previews().status() == Previews.Status.LOADING);
+            g2.dispose();
         }
     }
 }

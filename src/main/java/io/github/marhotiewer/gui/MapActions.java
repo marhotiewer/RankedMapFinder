@@ -46,6 +46,22 @@ final class MapActions {
         }
     }
 
+    /** Adds the maps to the stream queue. */
+    static void queue(Ctx ctx, java.util.List<MapFinder.Pick> picks) {
+        java.util.List<String> keys = picks.stream().map(p -> p.map().mapKey())
+                .filter(k -> !ctx.state().isQueued(k)).toList();
+        if (keys.isEmpty()) {
+            ctx.frame().toast(Toast.Kind.INFO, "Already queued", picks.size() == 1 ? picks.getFirst().map().fullName()
+                    : "These maps are in the queue already.");
+            return;
+        }
+        ctx.controller().enqueue(keys);
+        ctx.frame().toast(Toast.Kind.SUCCESS, "Queued", (keys.size() == 1 ? picks.stream()
+                .filter(p -> p.map().mapKey().equals(keys.getFirst())).findFirst().orElseThrow().map().fullName()
+                : Format.plural(keys.size(), "map", "maps")) + " · " + Format.plural(ctx.state().queue().size(), "map", "maps")
+                + " in the queue.");
+    }
+
     static void openBeatSaver(Ctx ctx, RankedMap map) {
         browse(ctx, map.beatSaverUrl());
     }

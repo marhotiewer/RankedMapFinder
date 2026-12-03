@@ -16,7 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  */
 final class AppState {
 
-    enum Change { RESULT, FILTER, HIDDEN, JOB }
+    enum Change { RESULT, FILTER, HIDDEN, JOB, QUEUE }
 
     @FunctionalInterface
     interface Listener {
@@ -44,7 +44,9 @@ final class AppState {
     private boolean unplayedOnly;
     private boolean showHidden;
     private String search = "";
+    private int style;
     private Set<String> hidden = Set.of();
+    private List<String> queue = List.of();
 
     void addListener(Listener l) {
         listeners.add(l);
@@ -117,8 +119,50 @@ final class AppState {
         SkillProfile skill = result == null ? null : result.skill();
         double min = !Double.isNaN(minStars) ? minStars : skill != null ? Category.Filter.defaultMinStars(skill) : 0;
         double max = !Double.isNaN(maxStars) ? maxStars : skill != null ? Category.Filter.defaultMaxStars(skill) : 99;
-        return new Category.Filter(min, max, unplayedOnly, showHidden, hidden, search);
+        return new Category.Filter(min, max, unplayedOnly, showHidden, hidden, search, style);
     }
+
+    /** Only maps of these styles (RankedMap.STYLE_ flags), 0 for all. */
+    int style() {
+        return style;
+    }
+
+    void setStyle(int style) {
+        if (this.style == style) return;
+        this.style = style;
+        fire(Change.FILTER);
+    }
+
+    // ---------------------------------------------------------------- the queue
+
+    /** Map keys queued to play next, in order. */
+    List<String> queue() {
+        return queue;
+    }
+
+    boolean isQueued(String mapKey) {
+        return queue.contains(mapKey);
+    }
+
+    void setQueue(List<String> keys) {
+        queue = List.copyOf(new java.util.LinkedHashSet<>(keys));
+        fire(Change.QUEUE);
+    }
+
+    /** The pick of a map key in the loaded result, or null. */
+    MapFinder.Pick pick(String mapKey) {
+        if (result == null) return null;
+        if (picksByKey == null || picksFor != result) {
+            java.util.Map<String, MapFinder.Pick> m = new java.util.HashMap<>();
+            for (MapFinder.Pick p : result.picks()) m.put(p.map().mapKey(), p);
+            picksByKey = m;
+            picksFor = result;
+        }
+        return picksByKey.get(mapKey);
+    }
+
+    private java.util.Map<String, MapFinder.Pick> picksByKey;
+    private MapFinder.Result picksFor;
 
     // ---------------------------------------------------------------- hidden maps
 

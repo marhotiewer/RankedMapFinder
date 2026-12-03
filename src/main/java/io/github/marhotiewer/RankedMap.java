@@ -104,6 +104,11 @@ public record RankedMap(Platform platform, String leaderboardId, String hash, St
         return "https://cdn.beatsaver.com/" + hash.toLowerCase(Locale.ROOT) + ".jpg";
     }
 
+    /** BeatSaver's short MP3 preview of the song (the same for every difficulty). */
+    public String previewUrl() {
+        return "https://cdn.beatsaver.com/" + hash.toLowerCase(Locale.ROOT) + ".mp3";
+    }
+
     public String beatSaverUrl() {
         return key.isEmpty() ? "https://beatsaver.com/?q=" + hash : "https://beatsaver.com/maps/" + key;
     }

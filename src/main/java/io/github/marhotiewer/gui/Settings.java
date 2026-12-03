@@ -58,6 +58,10 @@ final class Settings {
     private static final String UNPLAYED_ONLY = "unplayedOnly";
     private static final String CATEGORY = "category";
     private static final String AUTO_LOAD = "autoLoad";
+    private static final String VOLUME = "volume";              // 0..100
+    private static final String PREVIEW_ON_SELECT = "previewOnSelect";
+    private static final String QUEUE = "queue.";              // + platform name: queued map keys, space separated
+    private static final String STYLE = "style";               // map style flags to show, 0 for all
     private static final String WINDOW = "window";
     private static final String MAXIMIZED = "maximized";
 
@@ -259,6 +263,47 @@ final class Settings {
 
     void setCategory(Category category) {
         put(CATEGORY, category.name());
+    }
+
+    /** Only maps of this style (RankedMap.STYLE_ flags), 0 for every map. */
+    int style() {
+        return Math.max(0, getInt(STYLE, 0));
+    }
+
+    void setStyle(int style) {
+        put(STYLE, style);
+    }
+
+    // ---------------------------------------------------------------- previews and the queue
+
+    /** Preview volume, 0..100. */
+    int volume() {
+        return Math.clamp(getInt(VOLUME, 60), 0, 100);
+    }
+
+    void setVolume(int volume) {
+        put(VOLUME, Math.clamp(volume, 0, 100));
+    }
+
+    /** Play a map's preview as soon as it is selected in a list. */
+    boolean previewOnSelect() {
+        return getBoolean(PREVIEW_ON_SELECT, false);
+    }
+
+    void setPreviewOnSelect(boolean on) {
+        put(PREVIEW_ON_SELECT, on);
+    }
+
+    /** The maps queued on this platform, in order (map keys). */
+    java.util.List<String> queue(Platform platform) {
+        String v = get(QUEUE + platform.name(), "").trim();
+        if (v.isEmpty()) return java.util.List.of();
+        return Arrays.stream(v.split("\\s+")).distinct().toList();
+    }
+
+    void setQueue(Platform platform, java.util.List<String> keys) {
+        if (keys.isEmpty()) remove(QUEUE + platform.name());
+        else put(QUEUE + platform.name(), String.join(" ", keys));
     }
 
     // ---------------------------------------------------------------- window

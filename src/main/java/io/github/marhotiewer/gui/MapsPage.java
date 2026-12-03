@@ -69,6 +69,8 @@ final class MapsPage extends Page {
             "How many of the players ranked just above beat the player's score on this map",
             "Why the map is in this list",
             "The BeatSaver key: double-click a row to copy the !bsr request"};
+    private static final String[] STYLES = {"Any style", "Acc", "Tech", "Midspeed", "Speed"};
+    private static final int[] STYLE_FLAGS = {0, RankedMap.STYLE_ACC, RankedMap.STYLE_TECH, RankedMap.STYLE_MIDSPEED, RankedMap.STYLE_SPEED};
     private static final int COVER = 0, MAP = 1, DIFF = 2, STARS = 3, TECH = 4, YOU = 5, EXPECTED = 6, GAIN = 7,
             RIVALS = 8, WHY = 9, KEY = 10;
 
@@ -117,6 +119,9 @@ final class MapsPage extends Page {
     private final JLabel countLabel = Widgets.dim("");
     private final JButton copyButton;
     private final JButton hideButton;
+    private final JButton queueButton;
+    private final JButton surpriseButton;
+    private final javax.swing.JComboBox<String> style = new javax.swing.JComboBox<>(STYLES);
     private boolean updatingFilter; // true while the filter controls are set from the state
 
     private final Timer refilter = new Timer(150, e -> ctx.controller().setSearch(search.getText()));
@@ -132,6 +137,10 @@ final class MapsPage extends Page {
         copyButton.setToolTipText("Copy the request of the selected map for the stream chat (or double-click it)");
         hideButton = Widgets.button("Hide", Icons.of(Icons.Kind.HIDE, 16), this::toggleHidden);
         hideButton.setToolTipText("Hide the selected maps, e.g. once they have been played");
+        queueButton = Widgets.button("Queue", Icons.of(Icons.Kind.QUEUE, 16), () -> MapActions.queue(ctx, selection()));
+        queueButton.setToolTipText("Add the selected maps to the stream queue (Q)");
+        surpriseButton = Widgets.button("Surprise me", Icons.of(Icons.Kind.SHUFFLE, 16), this::surprise);
+        surpriseButton.setToolTipText("Pick a random map from the top of this list and play its preview");
         yourRange = Widgets.button("Your range", null, () -> ctx.controller().setStars(Double.NaN, Double.NaN));
         yourRange.setToolTipText("Back to the player's own range: comfort floor to one star past their hardest top play");
 
@@ -155,7 +164,7 @@ final class MapsPage extends Page {
 
         JPanel bottom = Widgets.transparent(new BorderLayout(px(GAP), 0));
         bottom.add(countLabel, BorderLayout.WEST);
-        bottom.add(Widgets.row(GAP, hideButton, copyButton), BorderLayout.EAST);
+        bottom.add(Widgets.row(GAP, surpriseButton, hideButton, queueButton, copyButton), BorderLayout.EAST);
 
         JPanel content = Widgets.transparent(new BorderLayout(0, px(SECTION - 4)));
         content.setBorder(Theme.pad(4, MARGIN, MARGIN - 4, MARGIN));
@@ -171,6 +180,10 @@ final class MapsPage extends Page {
                     rebuild();
                 }
                 case JOB -> table.repaint(); // the empty-table text says whether it is loading
+                case QUEUE -> {
+                    table.repaint();
+                    updateButtons();
+                }
             }
         });
         ctx.covers().addListener(table::repaint);
@@ -238,7 +251,11 @@ final class MapsPage extends Page {
         showHidden.setOpaque(false);
 
         JPanel stars = Widgets.row(6, Widgets.dim("★"), minStars, Widgets.dim("to"), maxStars);
-        JPanel right = Widgets.row(GAP, stars, yourRange, unplayedOnly, showHidden);
+        style.setToolTipText("Only maps of one style (BeatLeader's map types: acc, tech, midspeed or speed)");
+        style.addActionListener(e -> {
+            if (!updatingFilter) ctx.controller().setStyle(STYLE_FLAGS[Math.max(0, style.getSelectedIndex())]);
+        });
+        JPanel right = Widgets.row(GAP, style, stars, yourRange, unplayedOnly, showHidden);
 
         JPanel bar = Widgets.transparent(new BorderLayout(px(SECTION), 0));
         bar.add(search, BorderLayout.CENTER);
@@ -255,6 +272,7 @@ final class MapsPage extends Page {
             maxStars.setValue(Math.clamp(f.maxStars(), 0, 20));
             unplayedOnly.setSelected(f.unplayedOnly());
             showHidden.setSelected(f.showHidden());
+            for (int i = 0; i < STYLE_FLAGS.length; i++) if (STYLE_FLAGS[i] == f.style()) style.setSelectedIndex(i);
             boolean custom = !Double.isNaN(ctx.state().minStarsSetting()) || !Double.isNaN(ctx.state().maxStarsSetting());
             yourRange.setEnabled(custom);
         } finally {
@@ -316,6 +334,10 @@ final class MapsPage extends Page {
     private void updateButtons() {
         List<Pick> sel = selection();
         copyButton.setEnabled(!sel.isEmpty());
+        boolean allQueued = !sel.isEmpty() && sel.stream().allMatch(p -> ctx.state().isQueued(p.map().mapKey()));
+        queueButton.setEnabled(!sel.isEmpty() && !allQueued);
+        queueButton.setText(allQueued ? "Queued" : "Queue");
+        surpriseButton.setEnabled(model.rows.size() > 0);
         boolean allHidden = !sel.isEmpty() && sel.stream().allMatch(p -> ctx.state().isHidden(p.map().mapKey()));
         hideButton.setText(allHidden ? "Show again" : "Hide");
         hideButton.setIcon(Icons.of(allHidden ? Icons.Kind.SHOW : Icons.Kind.HIDE, 16));
@@ -332,6 +354,31 @@ final class MapsPage extends Page {
             ctx.frame().toast(Toast.Kind.INFO, sel.size() == 1 ? "Map hidden" : Format.plural(sel.size(), "map", "maps") + " hidden",
                     "Tick Show hidden to see hidden maps again.");
         }
+    }
+
+    /**
+     * A random map from the top of the list as it is sorted now, the higher the likelier: selected,
+     * scrolled to and its preview playing. Fun when the chat cannot decide.
+     */
+    private void surprise() {
+        int n = Math.min(25, table.getRowCount());
+        if (n == 0) return;
+        double[] weights = new double[n];
+        double sum = 0;
+        for (int i = 0; i < n; i++) sum += weights[i] = 1.0 / (i + 4);
+        double r = java.util.concurrent.ThreadLocalRandom.current().nextDouble(sum);
+        int pick = 0;
+        while (pick < n - 1 && (r -= weights[pick]) > 0) pick++;
+        // not the same map twice in a row
+        if (table.getSelectedRow() == pick && n > 1) pick = (pick + 1) % n;
+        table.setRowSelectionInterval(pick, pick);
+        table.scrollRectToVisible(table.getCellRect(pick, 0, true));
+        table.requestFocusInWindow();
+        Pick p = model.rows.get(table.convertRowIndexToModel(pick));
+        ctx.previews().play(p.map());
+        ctx.frame().toast(Toast.Kind.INFO, "How about this one?", p.map().fullName() + " · " + Format.stars(p.map().stars())
+                + " ★" + (p.gain() >= 0.05 ? " · +" + String.format(Locale.ROOT, "%.1f", p.gain()) + " pp" : "")
+                + ". Double-click to copy, Q to queue.");
     }
 
     // ---------------------------------------------------------------- table
@@ -381,8 +428,8 @@ final class MapsPage extends Page {
             return c;
         };
         for (int i = 0; i < COLUMNS.length; i++) table.getColumnModel().getColumn(i).setHeaderRenderer(leading);
-        table.getColumnModel().getColumn(COVER).setCellRenderer(new MapCells.CoverRenderer(ctx.covers()));
-        table.getColumnModel().getColumn(MAP).setCellRenderer(new MapCells.MapRenderer(m -> ctx.state().isHidden(m.mapKey())));
+        table.getColumnModel().getColumn(COVER).setCellRenderer(new MapCells.CoverRenderer(ctx));
+        table.getColumnModel().getColumn(MAP).setCellRenderer(new MapCells.MapRenderer(ctx));
         table.getColumnModel().getColumn(DIFF).setCellRenderer(new MapCells.DifficultyRenderer());
         table.getColumnModel().getColumn(STARS).setCellRenderer(new MapCells.StarsRenderer());
         table.getColumnModel().getColumn(TECH).setCellRenderer(new TextCell(p -> Double.isNaN(p.map().techRating()) ? "–"
@@ -407,7 +454,8 @@ final class MapsPage extends Page {
 
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (javax.swing.SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && table.rowAtPoint(e.getPoint()) >= 0) {
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && table.rowAtPoint(e.getPoint()) >= 0
+                        && table.columnAtPoint(e.getPoint()) != COVER) {
                     MapActions.copyRequests(ctx, selection());
                 }
             }
@@ -420,6 +468,9 @@ final class MapsPage extends Page {
             if (sel.size() == 1) ctx.frame().showDetails(sel.getFirst());
         }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED);
         table.registerKeyboardAction(e -> toggleHidden(), KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), JComponent.WHEN_FOCUSED);
+        table.registerKeyboardAction(e -> MapActions.queue(ctx, selection()), KeyStroke.getKeyStroke(KeyEvent.VK_Q, 0),
+                JComponent.WHEN_FOCUSED);
+        MapCells.installPreviews(ctx, table, COVER, row -> model.rows.get(table.convertRowIndexToModel(row)).map());
         table.registerKeyboardAction(e -> toggleHidden(), KeyStroke.getKeyStroke(KeyEvent.VK_H, InputEvent.ALT_DOWN_MASK),
                 JComponent.WHEN_FOCUSED);
     }
@@ -440,7 +491,12 @@ final class MapsPage extends Page {
         JPopupMenu menu = new JPopupMenu();
         menu.add(item(sel.size() == 1 ? (first.key().isEmpty() ? "Copy !bsr" : "Copy !bsr " + first.key())
                 : "Copy " + sel.size() + " requests", Icons.Kind.COPY, () -> MapActions.copyRequests(ctx, sel)));
+        menu.add(item(sel.size() == 1 ? "Add to the queue" : "Add " + sel.size() + " maps to the queue", Icons.Kind.QUEUE,
+                () -> MapActions.queue(ctx, sel)));
         if (sel.size() == 1) {
+            boolean playing = ctx.previews().isActive(first);
+            menu.add(item(playing ? "Stop the preview" : "Play the preview", playing ? Icons.Kind.STOP : Icons.Kind.PLAY,
+                    () -> ctx.previews().toggle(first)));
             menu.add(item("Details and rivals' scores", Icons.Kind.INFO, () -> ctx.frame().showDetails(sel.getFirst())));
             menu.addSeparator();
             menu.add(item("Open on BeatSaver", Icons.Kind.LINK, () -> MapActions.openBeatSaver(ctx, first)));
@@ -496,7 +552,8 @@ final class MapsPage extends Page {
                     .append(Format.accuracy(r.score().accuracy())).append(" · ").append(Format.count(Math.round(r.score().pp()))).append(" pp"));
             if (p.rivals().size() > 4) sb.append("<br>and ").append(p.rivals().size() - 4).append(" more");
         }
-        sb.append("<br><br><i>Double-click to copy ").append(m.key().isEmpty() ? "the request" : m.bsrCommand()).append("</i></html>");
+        sb.append("<br><br><i>Double-click to copy ").append(m.key().isEmpty() ? "the request" : m.bsrCommand())
+          .append(" · Space or click the cover to hear it · Q to queue</i></html>");
         return sb.toString();
     }
 

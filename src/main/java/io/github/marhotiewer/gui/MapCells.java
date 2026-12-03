@@ -70,34 +70,158 @@ final class MapCells {
         abstract void paintCell(Graphics2D g);
     }
 
-    /** The map's cover. The value is a {@link MapFinder.Pick} or a {@link RankedMap}. */
+    /**
+     * The map's cover, with a play button on the hovered or selected row; while the song's preview
+     * plays, a stop button with its progress around it. The value is a {@link MapFinder.Pick} or a
+     * {@link RankedMap}. Clicks are handled by {@link #installPreviews}.
+     */
     static final class CoverRenderer extends PaintedCell {
-        private final CoverCache covers;
+        private final Ctx ctx;
 
-        CoverRenderer(CoverCache covers) {
-            this.covers = covers;
+        CoverRenderer(Ctx ctx) {
+            this.ctx = ctx;
         }
 
         @Override
         void paintCell(Graphics2D g) {
             RankedMap m = map(value);
             int size = getHeight() - px(12);
-            Widgets.paintCover(g, covers.thumbnail(m), m.hash(), px(10), px(6), size, px(10));
+            int x = px(10);
+            int y = px(6);
+            Widgets.paintCover(g, ctx.covers().thumbnail(m), m.hash(), x, y, size, px(10));
+            boolean active = ctx.previews().isActive(m);
+            boolean hover = Integer.valueOf(row).equals(table.getClientProperty(HOVER_ROW));
+            if (!active && !hover && !selected) return;
+            paintPlayButton(g, x + size / 2, y + size / 2, px(15), active,
+                    active ? ctx.previews().progress() : -1, ctx.previews().status() == Previews.Status.LOADING);
         }
     }
 
-    /** Song name (and sub name) in bold, artist and mapper below; a dimmed name when the map is hidden. */
-    static final class MapRenderer extends PaintedCell {
-        private final Function<RankedMap, Boolean> hidden;
+    /**
+     * A round play button (or stop button with a progress ring when active), centered at cx, cy.
+     *
+     * @param progress 0..1 to draw the ring, below 0 for none
+     */
+    static void paintPlayButton(Graphics2D g, int cx, int cy, int r, boolean active, double progress, boolean loading) {
+        g.setColor(active ? Theme.accent() : new Color(0, 0, 0, 150));
+        g.fillOval(cx - r, cy - r, 2 * r, 2 * r);
+        if (active) {
+            g.setColor(new Color(255, 255, 255, 70));
+            g.setStroke(new java.awt.BasicStroke(px(2.5f)));
+            g.drawOval(cx - r + px(2), cy - r + px(2), 2 * r - px(4), 2 * r - px(4));
+            if (progress > 0 || loading) {
+                g.setColor(Color.WHITE);
+                int start = loading ? (int) ((System.currentTimeMillis() / 4) % 360) : 90;
+                int extent = loading ? -90 : (int) Math.round(-360 * progress);
+                g.drawArc(cx - r + px(2), cy - r + px(2), 2 * r - px(4), 2 * r - px(4), start, extent);
+            }
+        }
+        int units = Math.max(12, Math.round(r * 0.95f / px(1f)));
+        int icon = px(units);
+        Icons.of(active ? Icons.Kind.STOP : Icons.Kind.PLAY, units, Color.WHITE)
+                .paintIcon(null, g, cx - icon / 2 + (active ? 0 : px(1)), cy - icon / 2);
+    }
 
-        MapRenderer(Function<RankedMap, Boolean> hidden) {
-            this.hidden = hidden;
+    static final String HOVER_ROW = "rankedmapfinder.hoverRow";
+
+    /**
+     * Song previews in a map table: clicking the cover column plays or stops the row's preview,
+     * Space does the same for the selected row, and the covers repaint as the preview plays.
+     *
+     * @param mapAt the map of a view row, or null
+     */
+    static void installPreviews(Ctx ctx, JTable table, int coverColumn, java.util.function.IntFunction<RankedMap> mapAt) {
+        java.awt.event.MouseAdapter mouse = new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseMoved(java.awt.event.MouseEvent e) {
+                hover(table, table.rowAtPoint(e.getPoint()));
+                boolean onCover = table.columnAtPoint(e.getPoint()) == coverColumn && table.rowAtPoint(e.getPoint()) >= 0;
+                table.setCursor(onCover ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) : null);
+            }
+
+            @Override
+            public void mouseExited(java.awt.event.MouseEvent e) {
+                hover(table, -1);
+            }
+
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                int row = table.rowAtPoint(e.getPoint());
+                if (javax.swing.SwingUtilities.isLeftMouseButton(e) && row >= 0
+                        && table.columnAtPoint(e.getPoint()) == coverColumn && e.getClickCount() == 1) {
+                    RankedMap m = mapAt.apply(row);
+                    if (m != null) ctx.previews().toggle(m);
+                }
+            }
+        };
+        table.addMouseListener(mouse);
+        table.addMouseMotionListener(mouse);
+        table.registerKeyboardAction(e -> {
+            int row = table.getSelectionModel().getLeadSelectionIndex();
+            if (row < 0 || row >= table.getRowCount()) row = table.getSelectedRow();
+            RankedMap m = row >= 0 ? mapAt.apply(row) : null;
+            if (m != null) ctx.previews().toggle(m);
+        }, javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_SPACE, 0), JComponent.WHEN_FOCUSED);
+
+        // the progress ring moves while a preview plays; only the cover column is repainted
+        ctx.previews().addListener(() -> {
+            java.awt.Rectangle col = table.getCellRect(0, coverColumn, true);
+            table.repaint(col.x, 0, col.width, table.getHeight());
+        });
+        javax.swing.Timer spinner = new javax.swing.Timer(40, e -> {
+            if (ctx.previews().status() == Previews.Status.LOADING && table.isShowing()) {
+                java.awt.Rectangle col = table.getCellRect(0, coverColumn, true);
+                table.repaint(col.x, 0, col.width, table.getHeight());
+            }
+        });
+        spinner.start();
+
+        // with "play on select", moving through the list plays each song
+        javax.swing.Timer onSelect = new javax.swing.Timer(250, e -> {
+            if (table.getSelectedRowCount() != 1 || !table.isShowing()) return;
+            RankedMap m = mapAt.apply(table.getSelectedRow());
+            if (m != null && !ctx.previews().isActive(m)) ctx.previews().play(m);
+        });
+        onSelect.setRepeats(false);
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting() && ctx.settings().previewOnSelect()) onSelect.restart();
+        });
+    }
+
+    private static void hover(JTable table, int row) {
+        Object old = table.getClientProperty(HOVER_ROW);
+        Integer now = row >= 0 ? row : null;
+        if (java.util.Objects.equals(old, now)) return;
+        table.putClientProperty(HOVER_ROW, now);
+        for (Object r : new Object[]{old, now}) {
+            if (r instanceof Integer i && i < table.getRowCount()) table.repaint(table.getCellRect(i, 0, true).union(
+                    table.getCellRect(i, table.getColumnCount() - 1, true)));
+        }
+    }
+
+    /**
+     * Song name (and sub name) in bold, artist and mapper below; a dimmed name when the map is
+     * hidden, and a mark when it is queued.
+     */
+    static final class MapRenderer extends PaintedCell {
+        private final Ctx ctx;
+        private final boolean showQueued;
+
+        MapRenderer(Ctx ctx) {
+            this(ctx, true);
+        }
+
+        /** @param showQueued whether to mark queued maps (not on the queue itself) */
+        MapRenderer(Ctx ctx, boolean showQueued) {
+            this.ctx = ctx;
+            this.showQueued = showQueued;
         }
 
         @Override
         void paintCell(Graphics2D g) {
             RankedMap m = map(value);
-            boolean isHidden = hidden.apply(m);
+            boolean isHidden = ctx.state().isHidden(m.mapKey());
+            boolean queued = showQueued && ctx.state().isQueued(m.mapKey());
             int x = px(4);
             int w = getWidth() - x - px(8);
             g.setFont(Theme.font(Font.BOLD, 0));
@@ -112,10 +236,20 @@ final class MapCells {
             g.drawString(Theme.ellipsize(m.fullName(), fm, w), x, top + fm.getAscent());
             g.setFont(Theme.font(Font.PLAIN, -1));
             fm = g.getFontMetrics();
-            g.setColor(dimFg());
             String second = (isHidden ? "Hidden  ·  " : "") + (m.artist().isEmpty() ? "" : m.artist() + "  ·  ")
                     + (m.mapper().isEmpty() ? "" : "mapped by " + m.mapper());
-            g.drawString(Theme.ellipsize(second.isEmpty() ? "–" : second, fm, w), x, top + lineH + fm.getAscent());
+            int sx = x;
+            if (queued) {
+                String q = "Queued";
+                Font f = Theme.font(Font.BOLD, -3);
+                int qw = Widgets.Pill.width(q, getFontMetrics(f));
+                int qh = px(16);
+                Widgets.Pill.paint(g, q, Theme.accent(), sx, top + lineH + (line2H - qh) / 2, qw, qh, f);
+                sx += qw + px(6);
+                g.setFont(Theme.font(Font.PLAIN, -1));
+            }
+            g.setColor(dimFg());
+            g.drawString(Theme.ellipsize(second.isEmpty() ? "–" : second, fm, w - (sx - x)), sx, top + lineH + fm.getAscent());
         }
     }
 

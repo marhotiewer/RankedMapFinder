@@ -66,6 +66,7 @@ final class SettingsPage extends Page {
         column.add(playerCard(s), c);
         column.add(rivalsCard(s), c);
         column.add(listsCard(s), c);
+        column.add(previewsCard(s), c);
         column.add(appearanceCard(s), c);
         column.add(dataCard(), c);
         c.weighty = 1;
@@ -204,6 +205,30 @@ final class SettingsPage extends Page {
         Form f = new Form();
         f.row("Hidden maps", Widgets.row(GAP, unhide, hiddenText), null);
         return Widgets.card("Map lists", null, f.panel);
+    }
+
+    private JComponent previewsCard(Settings s) {
+        javax.swing.JSlider volume = new javax.swing.JSlider(0, 100, ctx.previews().volume());
+        volume.setOpaque(false);
+        volume.setPreferredSize(new Dimension(px(220), volume.getPreferredSize().height));
+        JLabel percent = Widgets.dim(ctx.previews().volume() + "%");
+        volume.addChangeListener(e -> {
+            ctx.previews().setVolume(volume.getValue());
+            percent.setText(volume.getValue() + "%");
+        });
+        ctx.previews().addListener(() -> {
+            if (volume.getValue() != ctx.previews().volume()) volume.setValue(ctx.previews().volume());
+        });
+        javax.swing.JCheckBox onSelect = new javax.swing.JCheckBox("Play the preview when a map is selected", s.previewOnSelect());
+        onSelect.setOpaque(false);
+        onSelect.addActionListener(e -> s.setPreviewOnSelect(onSelect.isSelected()));
+        JButton test = Widgets.button("Stop", Icons.of(Icons.Kind.STOP, 16), () -> ctx.previews().stop());
+
+        Form f = new Form();
+        f.row("Volume", Widgets.row(GAP, volume, percent, test), null);
+        f.row("While browsing", onSelect, "Walk through a list with the arrow keys and hear every song."
+                + " Otherwise click a cover or press Space. Esc stops the preview anywhere.");
+        return Widgets.card("Song previews", null, f.panel);
     }
 
     private void refreshHidden() {

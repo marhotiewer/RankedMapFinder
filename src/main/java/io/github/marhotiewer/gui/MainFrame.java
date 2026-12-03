@@ -53,6 +53,7 @@ final class MainFrame extends JFrame {
     private final ActivityLog log = new ActivityLog();
     private final Controller controller;
     private final CoverCache covers;
+    private final Previews previews;
     private final Ctx ctx;
 
     private final List<Page> pages = new ArrayList<>();
@@ -81,7 +82,8 @@ final class MainFrame extends JFrame {
         toasts = new Toast.Host(getLayeredPane());
         controller = new Controller(state, settings, log, this::toast);
         covers = new CoverCache();
-        ctx = new Ctx(state, settings, controller, covers, log, this);
+        previews = new Previews(settings, this::toast);
+        ctx = new Ctx(state, settings, controller, covers, previews, log, this);
         playerChip = new PlayerChip();
 
         setIconImages(List.of(appIcon(16), appIcon(32), appIcon(64), appIcon(128)));
@@ -99,7 +101,10 @@ final class MainFrame extends JFrame {
 
         pages.add(new OverviewPage(ctx));
         pages.add(new MapsPage(ctx));
+        pages.add(new QueuePage(ctx));
+        pages.add(new ClimbPage(ctx));
         pages.add(new RivalsPage(ctx));
+        pages.add(new StatsPage(ctx));
         pages.add(new ActivityPage(ctx));
         pages.add(new SettingsPage(ctx));
         for (int i = 0; i < pages.size(); i++) pageHost.add(pages.get(i), String.valueOf(i));
@@ -150,9 +155,15 @@ final class MainFrame extends JFrame {
         JPanel main = Widgets.transparent(new BorderLayout());
         main.add(header, BorderLayout.NORTH);
         main.add(pageHost, BorderLayout.CENTER);
-        main.add(statusBar(), BorderLayout.SOUTH);
+        JPanel south = Widgets.transparent(new BorderLayout());
+        south.add(new NowPlayingBar(ctx), BorderLayout.NORTH);
+        south.add(statusBar(), BorderLayout.SOUTH);
+        main.add(south, BorderLayout.SOUTH);
 
         JPanel root = new JPanel(new BorderLayout());
+        // Esc stops the preview wherever the focus is (dialogs have their own Esc)
+        root.registerKeyboardAction(e -> previews.stop(), javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
         root.add(sidebar, BorderLayout.WEST);
         root.add(main, BorderLayout.CENTER);
         return root;
@@ -243,6 +254,7 @@ final class MainFrame extends JFrame {
 
     private void close() {
         saveBounds();
+        previews.close();
         controller.shutdown();
         dispose();
         System.exit(0);
@@ -383,9 +395,12 @@ final class MainFrame extends JFrame {
             nav.setBorder(Theme.pad(MARGIN, 0, 0, 0));
             addNav(nav, 0, Icons.Kind.OVERVIEW, () -> 0);
             addNav(nav, 1, Icons.Kind.TARGET, () -> 0);
-            addNav(nav, 2, Icons.Kind.RIVALS, () -> state.hasResult() ? state.result().rivals().size() : 0);
-            addNav(nav, 3, Icons.Kind.ACTIVITY, () -> 0);
-            addNav(nav, 4, Icons.Kind.SETTINGS, () -> 0);
+            addNav(nav, 2, Icons.Kind.QUEUE, () -> state.queue().size());
+            addNav(nav, 3, Icons.Kind.CLIMB, () -> 0);
+            addNav(nav, 4, Icons.Kind.RIVALS, () -> state.hasResult() ? state.result().rivals().size() : 0);
+            addNav(nav, 5, Icons.Kind.CHART, () -> 0);
+            addNav(nav, 6, Icons.Kind.ACTIVITY, () -> 0);
+            addNav(nav, 7, Icons.Kind.SETTINGS, () -> 0);
 
             // player card and theme switch share the sidebar's width, so their edges line up
             JPanel bottom = Widgets.transparent(new BorderLayout(0, px(GAP)));

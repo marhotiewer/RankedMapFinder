@@ -20,7 +20,8 @@ final class Icons {
 
     enum Kind {
         OVERVIEW, BROWSE, DOWNLOAD, ACTIVITY, SETTINGS, SEARCH, SYNC, FOLDER, STAR, CHECK, CLOSE,
-        LINK, COPY, SUN, MOON, INFO, WARNING, MUSIC, PLAYLIST, CANCEL, USER, RIVALS, TARGET, HIDE, SHOW
+        LINK, COPY, SUN, MOON, INFO, WARNING, MUSIC, PLAYLIST, CANCEL, USER, RIVALS, TARGET, HIDE, SHOW,
+        PLAY, STOP, VOLUME, MUTE, SHUFFLE, QUEUE, CHART, CLIMB, PLUS, UP, DOWN, TRASH, NEXT, EXPORT
     }
 
     private Icons() {
@@ -270,6 +271,125 @@ final class Icons {
                 g.draw(eye);
                 g.draw(new Ellipse2D.Double(9, 9, 6, 6));
                 if (kind == Kind.HIDE) g.draw(new Line2D.Double(4, 20, 20, 4));
+            }
+            case PLAY -> {
+                Path2D play = new Path2D.Double();
+                play.moveTo(7, 4.5);
+                play.lineTo(19.5, 12);
+                play.lineTo(7, 19.5);
+                play.closePath();
+                g.fill(play);
+                g.draw(play);
+            }
+            case STOP -> {
+                RoundRectangle2D r = new RoundRectangle2D.Double(6, 6, 12, 12, 3, 3);
+                g.fill(r);
+                g.draw(r);
+            }
+            case VOLUME, MUTE -> {
+                Path2D speaker = new Path2D.Double();
+                speaker.moveTo(3.5, 9);
+                speaker.lineTo(7.5, 9);
+                speaker.lineTo(12.5, 4.5);
+                speaker.lineTo(12.5, 19.5);
+                speaker.lineTo(7.5, 15);
+                speaker.lineTo(3.5, 15);
+                speaker.closePath();
+                g.draw(speaker);
+                if (kind == Kind.MUTE) {
+                    g.draw(new Line2D.Double(16, 9, 21, 15));
+                    g.draw(new Line2D.Double(21, 9, 16, 15));
+                } else {
+                    g.draw(new Arc2D.Double(10, 8, 7, 8, -55, 110, Arc2D.OPEN));
+                    g.draw(new Arc2D.Double(9, 4.5, 12, 15, -55, 110, Arc2D.OPEN));
+                }
+            }
+            case SHUFFLE -> {
+                Path2D a = new Path2D.Double();
+                a.moveTo(3, 7);
+                a.lineTo(7, 7);
+                a.curveTo(12, 7, 12, 17, 17, 17);
+                a.lineTo(20.5, 17);
+                g.draw(a);
+                Path2D b = new Path2D.Double();
+                b.moveTo(3, 17);
+                b.lineTo(7, 17);
+                b.curveTo(12, 17, 12, 7, 17, 7);
+                b.lineTo(20.5, 7);
+                g.draw(b);
+                g.draw(new Line2D.Double(18, 4.5, 20.5, 7));
+                g.draw(new Line2D.Double(18, 9.5, 20.5, 7));
+                g.draw(new Line2D.Double(18, 14.5, 20.5, 17));
+                g.draw(new Line2D.Double(18, 19.5, 20.5, 17));
+            }
+            case QUEUE -> {
+                g.draw(new Line2D.Double(3.5, 6, 16, 6));
+                g.draw(new Line2D.Double(3.5, 11, 16, 11));
+                g.draw(new Line2D.Double(3.5, 16, 11, 16));
+                g.draw(new Line2D.Double(17.5, 13, 17.5, 21));
+                g.draw(new Line2D.Double(13.5, 17, 21.5, 17));
+            }
+            case CHART -> {
+                g.draw(new Line2D.Double(3.5, 20.5, 20.5, 20.5));
+                g.draw(new RoundRectangle2D.Double(5, 12, 3.5, 6, 1.5, 1.5));
+                g.draw(new RoundRectangle2D.Double(10.5, 5, 3.5, 13, 1.5, 1.5));
+                g.draw(new RoundRectangle2D.Double(16, 9, 3.5, 9, 1.5, 1.5));
+            }
+            case CLIMB -> {
+                Path2D line = new Path2D.Double();
+                line.moveTo(3, 18);
+                line.lineTo(9, 12);
+                line.lineTo(13, 15.5);
+                line.lineTo(20.5, 7);
+                g.draw(line);
+                g.draw(new Line2D.Double(15, 7, 20.5, 7));
+                g.draw(new Line2D.Double(20.5, 7, 20.5, 12.5));
+            }
+            case PLUS -> {
+                g.draw(new Line2D.Double(12, 5, 12, 19));
+                g.draw(new Line2D.Double(5, 12, 19, 12));
+            }
+            case UP, DOWN -> {
+                Path2D chevron = new Path2D.Double();
+                double y0 = kind == Kind.UP ? 15 : 9;
+                double y1 = kind == Kind.UP ? 8.5 : 15.5;
+                chevron.moveTo(5.5, y0);
+                chevron.lineTo(12, y1);
+                chevron.lineTo(18.5, y0);
+                g.draw(chevron);
+            }
+            case TRASH -> {
+                g.draw(new Line2D.Double(4, 6.5, 20, 6.5));
+                g.draw(new RoundRectangle2D.Double(9, 3, 6, 3.5, 2, 2));
+                Path2D bin = new Path2D.Double();
+                bin.moveTo(6, 6.5);
+                bin.lineTo(7, 20.5);
+                bin.lineTo(17, 20.5);
+                bin.lineTo(18, 6.5);
+                g.draw(bin);
+                g.draw(new Line2D.Double(10, 10.5, 10, 16.5));
+                g.draw(new Line2D.Double(14, 10.5, 14, 16.5));
+            }
+            case NEXT -> {
+                Path2D play = new Path2D.Double();
+                play.moveTo(5, 5);
+                play.lineTo(15.5, 12);
+                play.lineTo(5, 19);
+                play.closePath();
+                g.fill(play);
+                g.draw(play);
+                g.draw(new Line2D.Double(19, 5, 19, 19));
+            }
+            case EXPORT -> {
+                g.draw(new Line2D.Double(12, 3.5, 12, 14.5));
+                g.draw(new Line2D.Double(7.5, 8, 12, 3.5));
+                g.draw(new Line2D.Double(16.5, 8, 12, 3.5));
+                Path2D tray = new Path2D.Double();
+                tray.moveTo(4, 13);
+                tray.lineTo(4, 20);
+                tray.lineTo(20, 20);
+                tray.lineTo(20, 13);
+                g.draw(tray);
             }
         }
     }

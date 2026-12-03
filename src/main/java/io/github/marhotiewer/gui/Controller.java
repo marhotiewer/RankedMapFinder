@@ -51,6 +51,8 @@ final class Controller {
     void start() {
         Platform p = settings.platform();
         state.setHidden(settings.hidden(p));
+        state.setQueue(settings.queue(p));
+        state.setStyle(settings.style());
         state.setFilter(settings.minStars(p), settings.maxStars(p), settings.unplayedOnly(), false, "");
         if (settings.playerId(p) != null && settings.autoLoad()) load(false);
     }
@@ -127,6 +129,7 @@ final class Controller {
 
     private void restoreFilter(Platform p) {
         state.setHidden(settings.hidden(p));
+        state.setQueue(settings.queue(p));
         state.setFilter(settings.minStars(p), settings.maxStars(p), state.unplayedOnly(), state.showHidden(), state.search());
     }
 
@@ -147,6 +150,32 @@ final class Controller {
 
     void setSearch(String text) {
         state.setFilter(state.minStarsSetting(), state.maxStarsSetting(), state.unplayedOnly(), state.showHidden(), text);
+    }
+
+    /** Only maps of these styles (RankedMap.STYLE_ flags), 0 for all. */
+    void setStyle(int style) {
+        settings.setStyle(style);
+        state.setStyle(style);
+    }
+
+    // ---------------------------------------------------------------- the queue
+
+    /** Adds the maps to the end of the queue (maps already queued stay where they are). */
+    void enqueue(Collection<String> mapKeys) {
+        java.util.List<String> next = new java.util.ArrayList<>(state.queue());
+        for (String k : mapKeys) if (!next.contains(k)) next.add(k);
+        setQueue(next);
+    }
+
+    void dequeue(Collection<String> mapKeys) {
+        java.util.List<String> next = new java.util.ArrayList<>(state.queue());
+        next.removeAll(mapKeys);
+        setQueue(next);
+    }
+
+    void setQueue(java.util.List<String> keys) {
+        settings.setQueue(settings.platform(), keys);
+        state.setQueue(keys);
     }
 
     void setCategory(Category c) {

@@ -6,12 +6,15 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,6 +50,15 @@ public final class PlayerApi {
     public record Score(String mapKey, String leaderboardId, double stars, double accuracy, double pp,
                         Instant timeSet, String modifiers) { }
 
+    /**
+     * The player's ranking on one day.
+     *
+     * @param pp NaN when the platform does not keep it (ScoreSaber keeps only the rank)
+     */
+    public record HistoryPoint(LocalDate date, int rank, double pp) { }
+
+    private static final String SS_FULL = "https://scoresaber.com/api/player/%s/full";
+    private static final String BL_HISTORY = "https://api.beatleader.xyz/player/%s/history?count=%d";
     private static final String SS_PLAYER = "https://scoresaber.com/api/player/%s/basic";
     private static final String SS_SCORES = "https://scoresaber.com/api/player/%s/scores?sort=top&limit=%d&page=%d";
     private static final String SS_PLAYERS = "https://scoresaber.com/api/players?page=%d";
@@ -133,6 +145,56 @@ public final class PlayerApi {
             return parseScoreSaberPlayer(api.get(String.format(SS_PLAYER, encoded)));
         }
         return parseBeatLeaderPlayer(api.get(String.format(BL_PLAYER, encoded)));
+    }
+
+    // ---------------------------------------------------------------- history
+
+    /**
+     * The player's global rank per day, oldest first, ending today with their current rank and
+     * pp. ScoreSaber keeps about the last 50 days to a few months and only the rank; BeatLeader
+     * keeps rank and pp for up to {@code days} days.
+     */
+    public List<HistoryPoint> history(Player player, int days) throws IOException, InterruptedException {
+        String id = URLEncoder.encode(player.id(), StandardCharsets.UTF_8);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        List<HistoryPoint> points = player.platform() == Platform.SCORESABER
+                ? parseScoreSaberHistory(Json.text(api.get(String.format(SS_FULL, id)), "histories"), today)
+                : parseBeatLeaderHistory(api.get(String.format(BL_HISTORY, id, days)));
+        // today is the current ranking, whatever the history says
+        List<HistoryPoint> result = new ArrayList<>(points.stream().filter(p -> p.date().isBefore(today)).toList());
+        if (player.rank() > 0) result.add(new HistoryPoint(today, player.rank(), player.pp()));
+        LocalDate first = today.minusDays(days);
+        result.removeIf(p -> p.date().isBefore(first));
+        return result;
+    }
+
+    /** "990,985,-1,...,951": one rank per day, the last one today; -1 for days without one. */
+    static List<HistoryPoint> parseScoreSaberHistory(String histories, LocalDate today) {
+        List<HistoryPoint> points = new ArrayList<>();
+        if (histories == null || histories.isBlank()) return points;
+        String[] ranks = histories.split(",");
+        for (int i = 0; i < ranks.length; i++) {
+            int rank;
+            try {
+                rank = Integer.parseInt(ranks[i].trim());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (rank > 0) points.add(new HistoryPoint(today.minusDays(ranks.length - 1L - i), rank, Double.NaN));
+        }
+        return points;
+    }
+
+    static List<HistoryPoint> parseBeatLeaderHistory(JsonNode list) {
+        Map<LocalDate, HistoryPoint> byDay = new TreeMap<>();
+        for (JsonNode n : list) {
+            long ts = n.path("timestamp").asLong(0);
+            int rank = n.path("rank").asInt(0);
+            if (ts <= 0 || rank <= 0) continue;
+            LocalDate day = Instant.ofEpochSecond(ts).atZone(ZoneOffset.UTC).toLocalDate();
+            byDay.put(day, new HistoryPoint(day, rank, n.path("pp").asDouble(Double.NaN)));
+        }
+        return new ArrayList<>(byDay.values());
     }
 
     // ---------------------------------------------------------------- scores

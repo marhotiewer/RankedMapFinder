@@ -44,7 +44,7 @@ class CategoryTest {
             picks.add(new Pick(m, null, acc, pp, skill.gain(0, pp), rivals, rivalGain));
         }
         return new MapFinder.Result(new MapFinder.Request(Platform.SCORESABER, "me", 5, 5, false), ME, skill, List.of(RIVAL),
-                picks, Instant.now(), Instant.now());
+                picks, scores, List.of(), Instant.now(), Instant.now());
     }
 
     @Test

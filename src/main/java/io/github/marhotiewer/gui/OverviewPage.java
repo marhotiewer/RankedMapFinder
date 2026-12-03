@@ -95,6 +95,7 @@ final class OverviewPage extends Page {
             if (change == AppState.Change.JOB) updateHeroButtons();
         });
         ctx.covers().addListener(topPicks::repaint);
+        ctx.previews().addListener(topPicks::repaint);
         rebuild();
     }
 
@@ -299,89 +300,6 @@ final class OverviewPage extends Page {
 
     // ---------------------------------------------------------------- layout
 
-    /**
-     * Rows of cards on an exact column grid: every column is equally wide (the last takes the
-     * leftover pixel), cards spanning several columns include the gaps between them, and each row
-     * is as tall as its tallest card. Unlike GridBagLayout it never shifts the grid to centre
-     * rounding leftovers, so the edges line up with the rest of the window to the pixel.
-     */
-    private static final class ColumnsLayout implements java.awt.LayoutManager {
-        private final int columns;
-        private final int gap;
-        private final java.util.List<java.util.List<Object[]>> rows = new java.util.ArrayList<>(); // {component, span}
-
-        ColumnsLayout(int columns, int gap) {
-            this.columns = columns;
-            this.gap = gap;
-        }
-
-        /** Adds a row: span, component, span, component, ... (spans add up to the column count). */
-        void row(JPanel parent, Object... spanAndComponent) {
-            java.util.List<Object[]> row = new java.util.ArrayList<>();
-            for (int i = 0; i < spanAndComponent.length; i += 2) {
-                JComponent c = (JComponent) spanAndComponent[i + 1];
-                row.add(new Object[]{c, spanAndComponent[i]});
-                parent.add(c);
-            }
-            rows.add(row);
-        }
-
-        @Override
-        public void addLayoutComponent(String name, java.awt.Component comp) {
-        }
-
-        @Override
-        public void removeLayoutComponent(java.awt.Component comp) {
-        }
-
-        @Override
-        public Dimension preferredLayoutSize(java.awt.Container parent) {
-            Insets in = parent.getInsets();
-            int h = 0;
-            int w = 0;
-            for (java.util.List<Object[]> row : rows) {
-                int rowH = 0;
-                int rowW = 0;
-                for (Object[] cell : row) {
-                    Dimension d = ((JComponent) cell[0]).getPreferredSize();
-                    rowH = Math.max(rowH, d.height);
-                    rowW += d.width;
-                }
-                h += rowH;
-                w = Math.max(w, rowW + gap * (row.size() - 1));
-            }
-            h += gap * Math.max(0, rows.size() - 1);
-            return new Dimension(Math.min(w, px(600)) + in.left + in.right, h + in.top + in.bottom);
-        }
-
-        @Override
-        public Dimension minimumLayoutSize(java.awt.Container parent) {
-            return preferredLayoutSize(parent);
-        }
-
-        @Override
-        public void layoutContainer(java.awt.Container parent) {
-            Insets in = parent.getInsets();
-            int width = parent.getWidth() - in.left - in.right;
-            int colW = (width - gap * (columns - 1)) / columns;
-            int y = in.top;
-            for (java.util.List<Object[]> row : rows) {
-                int rowH = 0;
-                for (Object[] cell : row) rowH = Math.max(rowH, ((JComponent) cell[0]).getPreferredSize().height);
-                int col = 0;
-                for (Object[] cell : row) {
-                    int span = (Integer) cell[1];
-                    int x = in.left + col * (colW + gap);
-                    col += span;
-                    // the cell ending at the last column takes any leftover pixels, so the right edge is exact
-                    int right = col == columns ? in.left + width : in.left + col * (colW + gap) - gap;
-                    ((JComponent) cell[0]).setBounds(x, y, right - x, rowH);
-                }
-                y += rowH + gap;
-            }
-        }
-    }
-
     // ---------------------------------------------------------------- components
 
     /**
@@ -516,11 +434,13 @@ final class OverviewPage extends Page {
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setToolTipText("<html><b>" + pick.map().fullName().replace("&", "&amp;").replace("<", "&lt;") + "</b><br>"
                     + Category.TOP_PICKS.reason(pick, ctx.state().result()) + "<br><i>Click to copy "
-                    + (pick.map().key().isEmpty() ? "the request" : pick.map().bsrCommand()) + ", right-click for details</i></html>");
+                    + (pick.map().key().isEmpty() ? "the request" : pick.map().bsrCommand())
+                    + ", the play button to hear it, right-click for details</i></html>");
             addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
                     if (javax.swing.SwingUtilities.isRightMouseButton(e)) ctx.frame().showDetails(pick);
+                    else if (onPlayButton(e.getX(), e.getY())) ctx.previews().toggle(pick.map());
                     else MapActions.copyRequests(ctx, List.of(pick));
                 }
 
@@ -536,6 +456,21 @@ final class OverviewPage extends Page {
                     repaint();
                 }
             });
+        }
+
+        /** The play button's center and radius on the cover: {x, y, r}. */
+        private int[] playButton() {
+            int size = Math.min(getWidth(), px(120));
+            int inset = px(6);
+            int cover = size - 2 * inset;
+            int r = px(15);
+            int x = (getWidth() - size) / 2 + inset + cover - r - px(6);
+            return new int[]{x, inset + cover - r - px(6), r};
+        }
+
+        private boolean onPlayButton(int x, int y) {
+            int[] b = playButton();
+            return Math.hypot(x - b[0], y - b[1]) <= b[2] + px(4);
         }
 
         @Override
@@ -562,6 +497,13 @@ final class OverviewPage extends Page {
             g2.setFont(pillFont);
             g2.setColor(MapCells.difficultyColor(pick.map()));
             Theme.drawCentered(g2, diff, x + inset + px(6), inset + px(6), pw, ph);
+
+            boolean active = ctx.previews().isActive(pick.map());
+            if (hover || active) {
+                int[] b = playButton();
+                MapCells.paintPlayButton(g2, b[0], b[1], b[2], active, active ? ctx.previews().progress() : -1,
+                        ctx.previews().status() == Previews.Status.LOADING);
+            }
 
             int ty = inset + cover + px(8);
             g2.setFont(Theme.font(Font.BOLD, -1));

@@ -77,9 +77,16 @@ public enum Category {
      *
      * @param hidden     map keys the user hid ("played it already")
      * @param search     text to look for in name, artist and mapper; "" for all
+     * @param style      only maps with one of these BeatLeader styles ({@link RankedMap#STYLE_ACC} and
+     *                   friends); 0 for all maps
      */
     public record Filter(double minStars, double maxStars, boolean unplayedOnly, boolean showHidden,
-                         Set<String> hidden, String search) {
+                         Set<String> hidden, String search, int style) {
+
+        public Filter(double minStars, double maxStars, boolean unplayedOnly, boolean showHidden,
+                      Set<String> hidden, String search) {
+            this(minStars, maxStars, unplayedOnly, showHidden, hidden, search, 0);
+        }
 
         /** The default range: comfort floor to one star past the hardest top play. */
         public static Filter defaults(SkillProfile skill) {
@@ -94,11 +101,12 @@ public enum Category {
             return Math.ceil((skill.peakStars() + 1.0) * 10) / 10;
         }
 
-        boolean accepts(Pick p) {
+        public boolean accepts(Pick p) {
             RankedMap m = p.map();
             if (m.stars() < minStars || m.stars() > maxStars) return false;
             if (unplayedOnly && p.played()) return false;
             if (!showHidden && hidden.contains(m.mapKey())) return false;
+            if (style != 0 && (m.styleFlags() & style) == 0) return false;
             if (!search.isBlank()) {
                 String needle = search.trim().toLowerCase(Locale.ROOT);
                 String haystack = (m.fullName() + " " + m.artist() + " " + m.mapper() + " " + m.key()).toLowerCase(Locale.ROOT);

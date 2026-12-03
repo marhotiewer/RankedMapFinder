@@ -17,14 +17,19 @@ import java.util.Map;
  *       Maps below it feel too slow, so they are not suggested by default.</li>
  *   <li><b>Typical</b>: the median stars of the top 50 plays.</li>
  *   <li><b>Peak</b>: the hardest of the top 50 plays.</li>
- *   <li><b>Expected accuracy</b>: a straight line through accuracy against stars of the top
- *       plays, so a harder map gets a lower expected accuracy.</li>
+ *   <li><b>Expected accuracy</b>: what the player usually gets at that difficulty: the median
+ *       accuracy of their scores within {@value #WINDOW} stars of it. Where they have few scores,
+ *       a straight line through accuracy against stars of the top plays takes over (never above
+ *       the best accuracy among them).</li>
  * </ul>
  */
 public final class SkillProfile {
 
     private static final int TOP_PLAYS = 50;     // for the star range
-    private static final int MODEL_PLAYS = 150;  // for the accuracy model
+    private static final int MODEL_PLAYS = 150;  // for the accuracy line
+    static final double WINDOW = 0.75;            // stars either side for the local median
+    private static final int LOCAL_MIN = 6;       // scores needed in the window to trust it
+    private static final int LOCAL_FULL = 20;     // from here on only the local median counts
 
     private final double comfortFloor;
     private final double typical;
@@ -34,9 +39,11 @@ public final class SkillProfile {
     private final double ppScale;
     private final double bestAccuracy;
     private final double[] sortedPp;
+    private final double[] scoreStars;   // all scores by stars, ascending
+    private final double[] scoreAcc;     // their accuracies, same order
 
     private SkillProfile(double comfortFloor, double typical, double peak, double intercept, double slope,
-                         double ppScale, double bestAccuracy, double[] sortedPp) {
+                         double ppScale, double bestAccuracy, double[] sortedPp, double[] scoreStars, double[] scoreAcc) {
         this.comfortFloor = comfortFloor;
         this.typical = typical;
         this.peak = peak;
@@ -45,6 +52,8 @@ public final class SkillProfile {
         this.ppScale = ppScale;
         this.bestAccuracy = bestAccuracy;
         this.sortedPp = sortedPp;
+        this.scoreStars = scoreStars;
+        this.scoreAcc = scoreAcc;
     }
 
     /**
@@ -86,9 +95,15 @@ public final class SkillProfile {
         // usual stars it would promise accuracies they never get
         double best = model.stream().mapToDouble(Score::accuracy).max().orElse(0.995);
 
+        List<Score> valid = new ArrayList<>(scores.stream()
+                .filter(s -> s.stars() > 0 && s.accuracy() > 0.5 && s.accuracy() <= 1).toList());
+        valid.sort(Comparator.comparingDouble(Score::stars));
+        double[] stars = valid.stream().mapToDouble(Score::stars).toArray();
+        double[] accs = valid.stream().mapToDouble(Score::accuracy).toArray();
+
         double[] pp = scores.stream().mapToDouble(Score::pp).toArray();
         return new SkillProfile(floor, typical, peak, intercept, slope,
-                calibrate(byPp, mapsByKey), best, PpCalculator.sortDescending(pp));
+                calibrate(byPp, mapsByKey), best, PpCalculator.sortDescending(pp), stars, accs);
     }
 
     /**
@@ -135,11 +150,31 @@ public final class SkillProfile {
     public int scoreCount() { return sortedPp.length; }
 
     /**
-     * Expected accuracy (0..1) on a map with these stars: the line through the top plays, never
-     * above the best accuracy among them.
+     * Expected accuracy (0..1) on a map with these stars: the median accuracy of the player's
+     * scores around those stars, blended with the line through the top plays where there are few.
      */
     public double expectedAccuracy(double stars) {
-        return Math.max(0.6, Math.min(Math.min(0.995, bestAccuracy), intercept + slope * stars));
+        double line = Math.max(0.6, Math.min(Math.min(0.995, bestAccuracy), intercept + slope * stars));
+        int from = lowerBound(scoreStars, stars - WINDOW);
+        int to = lowerBound(scoreStars, stars + WINDOW + 1e-9);
+        int n = to - from;
+        if (n < LOCAL_MIN) return line;
+        double[] window = Arrays.copyOfRange(scoreAcc, from, to);
+        Arrays.sort(window);
+        double median = n % 2 == 1 ? window[n / 2] : (window[n / 2 - 1] + window[n / 2]) / 2;
+        double weight = Math.min(1, (double) (n - LOCAL_MIN + 1) / (LOCAL_FULL - LOCAL_MIN + 1));
+        return Math.max(0.6, Math.min(0.995, weight * median + (1 - weight) * line));
+    }
+
+    /** The first index whose value is at least v. */
+    private static int lowerBound(double[] sorted, double v) {
+        int lo = 0;
+        int hi = sorted.length;
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (sorted[mid] < v) lo = mid + 1; else hi = mid;
+        }
+        return lo;
     }
 
     /** Expected pp on the map at the expected accuracy, calibrated to the live site. NaN if unknown. */
@@ -157,6 +192,11 @@ public final class SkillProfile {
     /** How much the player's total pp grows when a score worth newPp replaces oldPp (0 if unplayed). */
     public double gain(double oldPp, double newPp) {
         return PpCalculator.gain(sortedPp, oldPp, newPp);
+    }
+
+    /** The pp of every ranked score, highest first (a copy). */
+    public double[] ppList() {
+        return sortedPp.clone();
     }
 
     /** The weighted pp of the player's current scores. */

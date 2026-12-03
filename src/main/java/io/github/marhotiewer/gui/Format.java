@@ -50,6 +50,15 @@ final class Format {
         return seconds / 60 + ":" + String.format(Locale.ROOT, "%02d", seconds % 60);
     }
 
+    /** Seconds of play → "45 sec", "16 min", "1 h 05 min"; 0 → "" */
+    static String playTime(int seconds) {
+        if (seconds <= 0) return "";
+        if (seconds < 60) return seconds + " sec";
+        int minutes = (int) Math.round(seconds / 60.0);
+        if (minutes < 60) return minutes + " min";
+        return minutes / 60 + " h " + String.format(Locale.ROOT, "%02d", minutes % 60) + " min";
+    }
+
     /** Epoch seconds → "Nov 15, 2026" (user's locale), 0 → "–" */
     static String date(long epochSeconds) {
         if (epochSeconds <= 0) return "–";

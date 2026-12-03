@@ -36,6 +36,7 @@ public final class MapFinder implements AutoCloseable {
     public static final int STEPS = 3;
     private static final int RANKED_LIST_HOURS = 6;
     private static final int RIVAL_TOP_PLAYS = 200;
+    private static final int HISTORY_DAYS = 90;
 
     /**
      * What to load. Rival counts may be 0.
@@ -81,10 +82,13 @@ public final class MapFinder implements AutoCloseable {
     /**
      * Everything one {@link #find} call loaded.
      *
+     * @param scores       all the player's ranked scores, highest pp first
+     * @param history      the player's rank (and on BeatLeader pp) per day, oldest first; may be empty
      * @param rankedListAt when the ranked list was fetched (it may come from the disk cache)
      */
     public record Result(Request request, Player player, SkillProfile skill, List<Player> rivals,
-                         List<Pick> picks, Instant loadedAt, Instant rankedListAt) { }
+                         List<Pick> picks, List<Score> scores, List<PlayerApi.HistoryPoint> history,
+                         Instant loadedAt, Instant rankedListAt) { }
 
     private final ApiClient api = new ApiClient();
     private final PlayerApi players = new PlayerApi(api);
@@ -102,6 +106,12 @@ public final class MapFinder implements AutoCloseable {
         Player player = players.player(request.platform(), request.playerId());
         safe(() -> progress.onStep(1, "Loading " + player.name() + "'s ranked scores"));
         List<Score> scores = players.rankedScores(player, 0, pages);
+        List<PlayerApi.HistoryPoint> history;
+        try {
+            history = players.history(player, HISTORY_DAYS);
+        } catch (IOException e) {
+            history = List.of(); // only for the graphs
+        }
 
         // 2) the ranked maps
         safe(() -> progress.onStep(2, "Fetching the " + request.platform().displayName() + " ranked maps"));
@@ -117,7 +127,8 @@ public final class MapFinder implements AutoCloseable {
         Map<Player, List<Score>> rivalScores = rivalScores(rivals, pages);
 
         List<Pick> picks = buildPicks(maps, player, scores, skill, rivalScores);
-        return new Result(request, player, skill, rivals, picks, Instant.now(), list.fetchedAt());
+        return new Result(request, player, skill, rivals, picks, List.copyOf(scores), List.copyOf(history),
+                Instant.now(), list.fetchedAt());
     }
 
     /** Players whose name contains the text on the platform, best ranked first; see {@link PlayerApi#search}. */

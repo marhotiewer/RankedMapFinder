@@ -6,14 +6,32 @@ challenges, old scores to improve and fan favourites. Everything starts from
 the player's comfort level, so nothing is much slower than what they are used to.
 
 Built for the friend in the Discord call who picks the next map while the
-streamer plays: double-click a map and its `!bsr` request is on the clipboard,
-ready to paste in the stream chat.
+streamer plays: listen to a map's preview, queue it, and double-click it to put its
+`!bsr` request on the clipboard, ready to paste in the stream chat. The Climb page
+plans the fewest maps to pass the next players, and the Stats page shows rank,
+accuracy and strengths in graphs.
 
 <p align="center">
-  <img src="docs/screenshots/maps.png" width="820" alt="Maps: top picks with expected accuracy, pp to gain and rivals">
+  <img src="docs/screenshots/maps-playing.png" width="820" alt="Maps: top picks with a song preview playing">
 </p>
 
 <table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/climb.png" width="420" alt="Climb"></td>
+    <td align="center"><img src="docs/screenshots/stats.png" width="420" alt="Stats"></td>
+  </tr>
+  <tr>
+    <td align="center">The fewest maps to pass the next rival, at the accuracy you usually get</td>
+    <td align="center">Rank over the last 90 days, accuracy by stars and strengths by style</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/queue.png" width="420" alt="Queue"></td>
+    <td align="center"><img src="docs/screenshots/stats-graphs.png" width="420" alt="Where the pp is"></td>
+  </tr>
+  <tr>
+    <td align="center">A queue for the stream: copy the next request, save it as a playlist</td>
+    <td align="center">Click a graph to see those maps: a style, or the star band with the most pp</td>
+  </tr>
   <tr>
     <td align="center"><img src="docs/screenshots/overview.png" width="420" alt="Overview"></td>
     <td align="center"><img src="docs/screenshots/rivals.png" width="420" alt="Rivals"></td>
@@ -27,7 +45,7 @@ ready to paste in the stream chat.
     <td align="center"><img src="docs/screenshots/search.png" width="420" alt="Find a player by name"></td>
   </tr>
   <tr>
-    <td align="center">Everything about a map, with the rivals ahead of you on it</td>
+    <td align="center">Everything about a map: what each accuracy is worth, and the rivals ahead</td>
     <td align="center">Find the player by name: no need to track down a profile link</td>
   </tr>
   <tr>
@@ -64,11 +82,41 @@ ready to paste in the stream chat.
 - Cover, difficulty, stars, tech rating, your accuracy, the expected accuracy, the pp to gain,
   how many rivals beat you there, and why the map is suggested.
 - Search by song, artist, mapper or key; set the star range (*Your range* goes back to the
-  default); show only unplayed maps.
+  default); pick a map style (acc, tech, midspeed, speed); show only unplayed maps.
+- **Song previews:** click a cover or press Space to hear the map (from BeatSaver). The bar at the
+  bottom shows what plays, with its volume, and can queue or copy that map. Esc stops it.
+  Settings can play the preview of every map you select.
+- **Surprise me** picks one of the best maps at random and plays its preview.
+- **Q** adds the selected maps to the queue.
 - **Double-click a map** (or Ctrl+C) to copy `!bsr <key>`. Select several to copy them all.
   Enter opens the details; Delete hides maps once they are played (*Show hidden* brings them back).
 - Right-click for BeatSaver, the leaderboard, the details, or to hide the map.
 - Hover a map for its BPM, NJS, notes per second, ratings, votes and your score.
+
+**Queue**
+- The maps to play next on stream, with how long they take together, the pp they add together
+  and how many rivals that passes.
+- *Copy next* puts the first request on the clipboard and takes it off the queue.
+- Reorder with Alt+Up/Down, remove with Delete, and *Save playlist…* writes a `.bplist` for the
+  game (PlaylistManager / BeatSaber Playlists).
+
+**Climb**
+- Choose a rival to pass (or an amount of pp) and get the fewest maps that do it, playing each at
+  the accuracy you usually get. When one map is enough, it is the easiest map that is enough.
+- The climb as a graph, with the rivals passed on the way. *Queue all* or *Copy all !bsr*.
+
+**Stats**
+- Top play, how much of the pp the top 10 hold, scores set in the last 30 days, top 50 accuracy.
+- Rank over the last 90 days.
+- Accuracy by star rating: every score against the expected accuracy. Click a score for its map.
+- Strengths by map style: how much above or below the expected accuracy each style is played.
+  Click a style to see those maps.
+- Where the pp is: the best gain per half star. Click a band to see those maps.
+- Scores set per week over the last half year.
+
+**Map details**
+- *What each accuracy is worth*: the pp each accuracy would add, and the accuracy that passes the
+  next rival on this map alone. Click the cover to hear it.
 
 **Rivals**
 - The players ranked just above you, globally and in your country, with how far ahead they are,
@@ -106,8 +154,9 @@ to reset the app.
 
 ## How the pp is calculated
 
-- **Expected accuracy:** a line through the accuracy of the player's top plays against their
-  stars, never above the best accuracy among those plays.
+- **Expected accuracy:** the median accuracy of the player's scores within 0.75 stars of the map.
+  Where they have few scores there, a line through the accuracy of their top plays against their
+  stars takes over (never above the best accuracy among those plays).
 - **ScoreSaber:** stars × 42.117 × the accuracy curve. This matches the site exactly.
 - **BeatLeader:** pass, acc and tech pp from the map's three ratings, as in the open source
   BeatLeader server. The live site can differ a few percent, so the result is scaled by how the
@@ -161,11 +210,15 @@ The engine is a set of small classes in `io.github.marhotiewer`, independent of 
 | `RankedMapList`   | every ranked difficulty of ScoreSaber or BeatLeader                  | `ApiClient`, `RankedMap`, `Json` |
 | `RankedMap`       | one ranked difficulty: stars, ratings, BPM, NJS, votes, cover        | `Platform`                       |
 | `RankedListCache` | save and load a ranked list as JSON                                  | Jackson, `AppPaths`              |
-| `PlayerApi`       | player search, profiles, ranked scores, players ranked above someone | `ApiClient`, `RankedMap`, `Json` |
+| `PlayerApi`       | player search, profiles, ranked scores, rank history, rivals          | `ApiClient`, `RankedMap`, `Json` |
 | `PpCalculator`    | ScoreSaber/BeatLeader pp and the weighted total gain of a score      | `RankedMap`                      |
 | `SkillProfile`    | star range and expected accuracy from a player's scores              | `PpCalculator`, `PlayerApi`      |
 | `MapFinder`       | loads everything for one player and scores every map                 | all of the above                 |
 | `Category`        | picks, sorts and explains the maps of each list                      | `MapFinder`                      |
+| `ClimbPlanner`    | the fewest maps that gain a given amount of pp                       | `MapFinder`, `PpCalculator`      |
+| `Insights`        | strengths by map style, scores per week, pp by star band             | `MapFinder`                      |
+| `PlaylistExport`  | write maps as a `.bplist` playlist                                   | Jackson                          |
+| `SongPreview`     | download, decode and play a BeatSaver song preview                   | JLayer (LGPL), Java Sound        |
 | `LinkOpener`      | open a web page in the default browser                               | nothing                          |
 | `FolderOpener`    | open a folder in Explorer, Finder or the file manager                | nothing                          |
 

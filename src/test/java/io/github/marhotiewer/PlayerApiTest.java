@@ -42,4 +42,26 @@ class PlayerApiTest {
         assertEquals("", RankedMapList.beatLeaderKey("not-a-key"));
         assertEquals("Standard", RankedMapList.scoreSaberMode("SoloStandard"));
     }
+
+    @Test
+    void readsTheScoreSaberRankHistory() {
+        java.time.LocalDate today = java.time.LocalDate.of(2026, 12, 3);
+        List<PlayerApi.HistoryPoint> h = PlayerApi.parseScoreSaberHistory("-1,-1,990,985,x,980", today);
+        assertEquals(3, h.size());
+        assertEquals(new PlayerApi.HistoryPoint(today.minusDays(3), 990, Double.NaN), h.getFirst());
+        assertEquals(new PlayerApi.HistoryPoint(today, 980, Double.NaN), h.getLast());
+        assertTrue(PlayerApi.parseScoreSaberHistory("", today).isEmpty());
+    }
+
+    @Test
+    void readsTheBeatLeaderHistoryOldestFirst() throws Exception {
+        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "[{\"timestamp\":1796256000,\"rank\":991,\"pp\":14898.4},{\"timestamp\":1796169600,\"rank\":995,\"pp\":14890},"
+                        + "{\"timestamp\":0,\"rank\":1}]");
+        List<PlayerApi.HistoryPoint> h = PlayerApi.parseBeatLeaderHistory(json);
+        assertEquals(2, h.size());
+        assertEquals(995, h.getFirst().rank());
+        assertEquals(14898.4, h.getLast().pp(), 1e-9);
+        assertTrue(h.getFirst().date().isBefore(h.getLast().date()));
+    }
 }
