@@ -16,8 +16,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Players and their ranked scores on ScoreSaber and BeatLeader: a player's profile, their
- * ranked scores (best first), and the players ranked just above them, globally or in their country.
+ * Players and their ranked scores on ScoreSaber and BeatLeader: find players by name, a player's
+ * profile, their ranked scores (best first), and the players ranked just above them, globally or
+ * in their country.
  */
 public final class PlayerApi {
 
@@ -26,9 +27,11 @@ public final class PlayerApi {
      *
      * @param country     two-letter code in upper case, e.g. "NL"
      * @param rankedPlays number of ranked scores, 0 if unknown
+     * @param averageAccuracy average ranked accuracy 0..1, 0 if unknown
      */
     public record Player(Platform platform, String id, String name, String country,
-                         double pp, int rank, int countryRank, String avatarUrl, int rankedPlays) {
+                         double pp, int rank, int countryRank, String avatarUrl, int rankedPlays,
+                         double averageAccuracy) {
         public String profileUrl() {
             return platform.profileUrl(id);
         }
@@ -47,10 +50,12 @@ public final class PlayerApi {
     private static final String SS_PLAYER = "https://scoresaber.com/api/player/%s/basic";
     private static final String SS_SCORES = "https://scoresaber.com/api/player/%s/scores?sort=top&limit=%d&page=%d";
     private static final String SS_PLAYERS = "https://scoresaber.com/api/players?page=%d";
+    private static final String SS_SEARCH = "https://scoresaber.com/api/players?search=%s";
     private static final String BL_PLAYER = "https://api.beatleader.xyz/player/%s?stats=true";
     private static final String BL_SCORES =
             "https://api.beatleader.xyz/player/%s/scores?sortBy=pp&order=desc&type=ranked&count=%d&page=%d";
     private static final String BL_PLAYERS = "https://api.beatleader.xyz/players?sortBy=pp&order=desc&count=%d&page=%d";
+    private static final String BL_SEARCH = "https://api.beatleader.xyz/players?search=%s&count=20";
 
     private static final int SCORES_PAGE = 100;
     private static final int PLAYERS_PAGE = 50;
@@ -72,6 +77,51 @@ public final class PlayerApi {
         Matcher m = PROFILE_LINK.matcher(trimmed);
         if (m.find()) return m.group(1);
         return trimmed;
+    }
+
+    /**
+     * Whether the text points at one player without searching: a profile link, or a player id
+     * (Steam ids and other ids are all digits). Anything else is treated as a name to search for.
+     */
+    public static boolean isIdOrLink(String text) {
+        if (text == null) return false;
+        String trimmed = text.trim();
+        return PROFILE_LINK.matcher(trimmed).find() || trimmed.matches("\\d{5,}");
+    }
+
+    // ---------------------------------------------------------------- search
+
+    /**
+     * Players whose name contains the text, as the platform's own player search finds them
+     * (best ranked first). Empty when nobody matches.
+     */
+    public List<Player> search(Platform platform, String name) throws IOException, InterruptedException {
+        String query = name == null ? "" : name.trim();
+        if (query.isEmpty()) return List.of();
+        String q = URLEncoder.encode(query, StandardCharsets.UTF_8);
+        List<Player> found = new ArrayList<>();
+        if (platform == Platform.SCORESABER) {
+            JsonNode root;
+            try {
+                root = api.get(String.format(SS_SEARCH, q));
+            } catch (ApiClient.NotFoundException e) {
+                return List.of(); // ScoreSaber may answer 404 when nobody matches
+            }
+            for (JsonNode p : root.path("players")) found.add(parseScoreSaberPlayer(p));
+        } else {
+            for (JsonNode p : api.get(String.format(BL_SEARCH, q)).path("data")) found.add(parseBeatLeaderPlayer(p));
+        }
+        return found;
+    }
+
+    /**
+     * The player the search means without asking: the only result, or the only one whose name
+     * is exactly the text (ignoring case). Null when the user has to choose.
+     */
+    public static Player obviousMatch(List<Player> found, String name) {
+        if (found.size() == 1) return found.getFirst();
+        List<Player> exact = found.stream().filter(p -> p.name().equalsIgnoreCase(name.trim())).toList();
+        return exact.size() == 1 ? exact.getFirst() : null;
     }
 
     // ---------------------------------------------------------------- profile
@@ -164,14 +214,16 @@ public final class PlayerApi {
         return new Player(Platform.SCORESABER, Json.text(n, "id"), Json.text(n, "name"),
                 Json.text(n, "country").toUpperCase(Locale.ROOT), n.path("pp").asDouble(0),
                 n.path("rank").asInt(0), n.path("countryRank").asInt(0), Json.text(n, "profilePicture"),
-                n.path("scoreStats").path("rankedPlayCount").asInt(0));
+                n.path("scoreStats").path("rankedPlayCount").asInt(0),
+                n.path("scoreStats").path("averageRankedAccuracy").asDouble(0) / 100); // ScoreSaber: percent
     }
 
     private static Player parseBeatLeaderPlayer(JsonNode n) {
         return new Player(Platform.BEATLEADER, Json.text(n, "id"), Json.text(n, "name"),
                 Json.text(n, "country").toUpperCase(Locale.ROOT), n.path("pp").asDouble(0),
                 n.path("rank").asInt(0), n.path("countryRank").asInt(0), Json.text(n, "avatar"),
-                n.path("scoreStats").path("rankedPlayCount").asInt(0));
+                n.path("scoreStats").path("rankedPlayCount").asInt(0),
+                n.path("scoreStats").path("averageRankedAccuracy").asDouble(0)); // BeatLeader: 0..1
     }
 
     private static List<Score> parseScores(Platform platform, JsonNode page) {

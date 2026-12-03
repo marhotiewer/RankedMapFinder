@@ -26,6 +26,11 @@ Use it with a simple dark GUI, or headless from the command line.
   </tr>
 </table>
 
+<p align="center">
+  <img src="docs/screenshots/player-search.png" width="520" alt="Finding a player by name">
+  <br>Find the player by name: no need to track down their profile link
+</p>
+
 ## Build a release
 
 - **On your machine:** in IntelliJ IDEA, run the *Build release jar* configuration.
@@ -54,9 +59,12 @@ way.
 Double-click `RankedMapFinder.jar`, or run it without arguments
 (`java -jar RankedMapFinder.jar`).
 
-1. Paste the player's ScoreSaber or BeatLeader profile link (or just the id),
-   pick the ranking to climb and press *Find maps*. Everything is remembered
-   for next time.
+1. Type the player's name, pick the ranking to climb (ScoreSaber or
+   BeatLeader) and press *Find maps*. A list of every player with that name
+   opens, with their country, rank, pp and accuracy, so you can pick the right
+   one (double-click or *Choose*). *Search…* opens the same list at any time.
+   A profile link or player id works too, without the list. Everything is
+   remembered for next time.
 2. One progress bar walks through the three steps: the player's ranked scores,
    the ranked map list, and the players ranked just above them. The first load
    takes about half a minute; the ranked list is then kept for a few hours.
@@ -100,12 +108,12 @@ two star boxes; a refresh keeps your choice.
 Pass arguments and it runs headless, without a window:
 
 ```
-java -jar RankedMapFinder.jar -p https://scoresaber.com/u/76561198000000000 -c rivals -n 10
+java -jar RankedMapFinder.jar -p "YourName" -c rivals -n 10
 ```
 
 | Option                     | Meaning                                                           |
 |----------------------------|-------------------------------------------------------------------|
-| `-p`, `--player <id\|link>` | ScoreSaber/BeatLeader id or profile link (required)              |
+| `-p`, `--player <name\|id\|link>` | player name, or ScoreSaber/BeatLeader id or profile link (required). A name is searched: one match (or one exact match) is used, otherwise the matches are listed with their ids |
 | `-b`, `--beatleader`       | use the BeatLeader ranking (default: ScoreSaber)                  |
 | `-c`, `--category <name>`  | `top-picks` (default), `rivals`, `tech`, `challenge`, `improve`, `fan-favourites` or `all` |
 | `-n`, `--count <n>`        | how many maps to list (default 25)                                |
@@ -147,14 +155,14 @@ what they depend on):
 |-----------------|-----------------------------------------------------------------|--------------------------------|
 | `ApiClient`     | polite, rate-limited JSON GETs, many at once                    | Jackson                        |
 | `RankedMapList` | every ranked difficulty of ScoreSaber or BeatLeader             | `ApiClient`, `RankedMap`, `Json` |
-| `PlayerApi`     | profiles, ranked scores, players ranked above someone           | `ApiClient`, `RankedMap`, `Json` |
+| `PlayerApi`     | player search, profiles, ranked scores, players ranked above someone | `ApiClient`, `RankedMap`, `Json` |
 | `PpCalculator`  | ScoreSaber/BeatLeader pp and the weighted total gain of a score | `RankedMap`                    |
 | `SkillProfile`  | star range and expected accuracy from a player's scores         | `PpCalculator`, `PlayerApi`    |
 | `LinkOpener`    | open a web page in the default browser                          | nothing                        |
 
 On top of these, `MapFinder` loads everything for one player and `Category`
 picks, sorts and explains the maps of each tab. The front ends are `Main`
-(entry point and command line) and the Swing GUI (`MainWindow` and `Ui`, using
+(entry point and command line) and the Swing GUI (`MainWindow`, `PlayerSearchDialog` and `Ui`, using
 the dark FlatLaf theme).
 
 All long-running methods follow the same rules, which makes them easy to put

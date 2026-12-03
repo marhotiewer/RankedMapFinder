@@ -62,6 +62,8 @@ public final class MainWindow extends JFrame {
     private static final String CANCEL_TEXT = "Cancel";
 
     private static final String PREF_PLAYER = "player";
+    private static final String PREF_PLAYER_ID = "playerId";
+    private static final String PREF_PLAYER_NAME = "playerName";
     private static final String PREF_PLATFORM = "platform";
     private static final String PREF_GLOBAL_RIVALS = "globalRivals";
     private static final String PREF_COUNTRY_RIVALS = "countryRivals";
@@ -77,6 +79,7 @@ public final class MainWindow extends JFrame {
 
     // player row
     private final JTextField playerField = new JTextField();
+    private final JButton searchButton = new JButton("Search…");
     private final JComboBox<Platform> platformBox = new JComboBox<>(Platform.values());
     private final JButton findButton = new JButton(FIND_TEXT);
     private final JLabel profileLabel = new JLabel(" ");
@@ -115,6 +118,8 @@ public final class MainWindow extends JFrame {
     private final JLabel counterLabel = new JLabel();
     private final JProgressBar progressBar = new JProgressBar();
 
+    private String pickedName; // the player last picked in the search, shown in the player field
+    private String pickedId;   // ... and their id, used while the field still shows that name
     private Category category = Category.TOP_PICKS;
     private Result result;            // the last loaded result, null before the first load (EDT only)
     private Set<String> hidden = new HashSet<>(); // map keys hidden for the loaded player (EDT only)
@@ -182,7 +187,14 @@ public final class MainWindow extends JFrame {
         });
 
         playerField.setText(prefs.get(PREF_PLAYER, ""));
-        playerField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Player id or ScoreSaber / BeatLeader profile link");
+        playerField.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Player name, id or ScoreSaber / BeatLeader profile link");
+        playerField.setToolTipText("Type a player name and press Find maps to pick them from a list, or paste an id or profile link");
+        pickedName = prefs.get(PREF_PLAYER_NAME, "");
+        pickedId = prefs.get(PREF_PLAYER_ID, "");
+        searchButton.setToolTipText("Find a player by name");
+        searchButton.addActionListener(e -> {
+            if (searchPlayer(PlayerApi.isIdOrLink(playerField.getText()) ? "" : playerField.getText()) != null) findOrCancel();
+        });
         Platform platform = Platform.parse(prefs.get(PREF_PLATFORM, "ss"));
         platformBox.setSelectedItem(platform != null ? platform : Platform.SCORESABER);
         platformBox.addActionListener(e -> updateFindButton());
@@ -230,9 +242,12 @@ public final class MainWindow extends JFrame {
     // ---------------------------------------------------------------- layout
 
     private JPanel buildContent() {
-        // player row: [ player field ............ ][ ScoreSaber v ][ Find maps ]  (one shared height)
+        // player row: [ player field ............ ][ Search… ][ ScoreSaber v ][ Find maps ]  (one shared height)
         JPanel buttons = new JPanel(new BorderLayout(px(GAP), 0));
-        buttons.add(platformBox, BorderLayout.WEST);
+        JPanel choose = new JPanel(new BorderLayout(px(GAP), 0));
+        choose.add(searchButton, BorderLayout.WEST);
+        choose.add(platformBox, BorderLayout.EAST);
+        buttons.add(choose, BorderLayout.WEST);
         buttons.add(findButton, BorderLayout.CENTER);
         JPanel playerRow = new JPanel(new BorderLayout(px(GAP), 0));
         playerRow.add(playerField, BorderLayout.CENTER);
@@ -388,10 +403,10 @@ public final class MainWindow extends JFrame {
             return;
         }
 
-        String id = PlayerApi.parsePlayerId(playerField.getText());
-        if (id.isEmpty()) {
-            showError("Enter a player first: their ScoreSaber or BeatLeader id, or a link to their profile.");
-            return;
+        String id = playerIdFor(playerField.getText());
+        if (id == null) { // a name: let the user pick the player from the search results
+            if (searchPlayer(playerField.getText()) == null) return;
+            id = pickedId;
         }
         Platform platform = (Platform) platformBox.getSelectedItem();
         prefs.put(PREF_PLAYER, playerField.getText().trim());
@@ -405,6 +420,33 @@ public final class MainWindow extends JFrame {
         worker = new Thread(() -> load(settings), "map-finder");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    /**
+     * The player id the text means: from a link or id directly, or the id of the player last
+     * picked in the search while the field still shows their name. Null when a search is needed.
+     */
+    private String playerIdFor(String text) {
+        if (PlayerApi.isIdOrLink(text)) return PlayerApi.parsePlayerId(text);
+        String name = text == null ? "" : text.trim();
+        if (!name.isEmpty() && !pickedId.isEmpty() && name.equalsIgnoreCase(pickedName)) return pickedId;
+        return null;
+    }
+
+    /**
+     * Opens the player search (searching right away if a name is given). The chosen player's
+     * name goes in the player field and is remembered with their id. Returns null if cancelled.
+     */
+    private Player searchPlayer(String initial) {
+        Platform platform = (Platform) platformBox.getSelectedItem();
+        Player p = PlayerSearchDialog.pick(this, finder, platform, initial);
+        if (p == null) return null;
+        pickedName = p.name();
+        pickedId = p.id();
+        prefs.put(PREF_PLAYER_NAME, pickedName);
+        prefs.put(PREF_PLAYER_ID, pickedId);
+        playerField.setText(p.name());
+        return p;
     }
 
     /** Closes the window; a load in progress is cancelled first. */
@@ -424,6 +466,7 @@ public final class MainWindow extends JFrame {
 
     private void setRunning(boolean running) {
         playerField.setEnabled(!running);
+        searchButton.setEnabled(!running);
         platformBox.setEnabled(!running);
         globalRivals.setEnabled(!running);
         countryRivals.setEnabled(!running);
@@ -442,7 +485,7 @@ public final class MainWindow extends JFrame {
         if (worker != null) return;
         boolean same = result != null
                 && result.settings().platform() == platformBox.getSelectedItem()
-                && result.settings().playerId().equalsIgnoreCase(PlayerApi.parsePlayerId(playerField.getText()));
+                && result.settings().playerId().equalsIgnoreCase(String.valueOf(playerIdFor(playerField.getText())));
         findButton.setText(same ? REFRESH_TEXT : FIND_TEXT);
         findButton.setToolTipText(same ? "Reload the scores (the ranked map list is kept for a few hours)" : null);
     }
@@ -486,8 +529,7 @@ public final class MainWindow extends JFrame {
             ui(() -> {
                 showIdle("Player not found.");
                 showError(settings.platform().getDisplayName() + " has no player \"" + settings.playerId() + "\".\n"
-                        + "Use the id or profile link from " + settings.platform().getDisplayName()
-                        + ", or try the other platform.");
+                        + "Use Search… to find the player by name on " + settings.platform().getDisplayName() + ".");
             });
         } catch (IOException | RuntimeException e) {
             ui(() -> {

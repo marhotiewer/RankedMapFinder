@@ -26,7 +26,9 @@ public class Main {
             Only maps from the player's comfort level up are suggested.
 
             Options:
-              -p, --player <id|link>   ScoreSaber/BeatLeader id or profile link (required)
+              -p, --player <name|id|link>
+                                       player name, or ScoreSaber/BeatLeader id or
+                                       profile link (required)
               -b, --beatleader         use the BeatLeader ranking (default: ScoreSaber)
               -c, --category <name>    top-picks (default), rivals, tech, challenge,
                                        improve, fan-favourites or all
@@ -39,7 +41,7 @@ public class Main {
               -h, --help               show this help
 
             Example:
-              java -jar RankedMapFinder.jar -p 76561198000000000 -c tech -n 10
+              java -jar RankedMapFinder.jar -p "YourName" -c tech -n 10
             """;
 
     private static final int EXIT_OK = 0;
@@ -135,7 +137,7 @@ public class Main {
                 case "-b", "--beatleader" -> platform = Platform.BEATLEADER;
                 case "-u", "--unplayed" -> unplayed = true;
                 case "-p", "--player" -> {
-                    player = PlayerApi.parsePlayerId(value(args, i++));
+                    player = value(args, i++).trim();
                     if (player.isEmpty()) throw new UsageException("Player is empty");
                 }
                 case "-c", "--category" -> {
@@ -156,7 +158,7 @@ public class Main {
             }
         }
 
-        if (player == null) throw new UsageException("No player given (use -p <id or profile link>)");
+        if (player == null) throw new UsageException("No player given (use -p <name, id or profile link>)");
         if (!Double.isNaN(minStars) && !Double.isNaN(maxStars) && minStars > maxStars) {
             throw new UsageException("--min-stars is above --max-stars");
         }
@@ -197,7 +199,9 @@ public class Main {
     // ---------------------------------------------------------------- the actual work
 
     private static int execute(MapFinder finder, Options options) throws IOException, InterruptedException {
-        MapFinder.Settings settings = new MapFinder.Settings(options.platform(), options.player(),
+        String id = resolvePlayer(finder, options);
+        if (id == null) return EXIT_USAGE;
+        MapFinder.Settings settings = new MapFinder.Settings(options.platform(), id,
                 options.globalRivals(), options.countryRivals());
 
         Result result = finder.find(settings, new MapFinder.ProgressListener() {
@@ -249,6 +253,32 @@ public class Main {
         System.out.println();
         printTable(picks.subList(0, Math.min(options.count(), picks.size())), options.category(), result);
         return EXIT_OK;
+    }
+
+    /**
+     * The player id for -p: links and ids as given; a name is searched. Prints the matches and
+     * returns null when the name matches several players and none exactly.
+     */
+    private static String resolvePlayer(MapFinder finder, Options options) throws IOException, InterruptedException {
+        if (PlayerApi.isIdOrLink(options.player())) return PlayerApi.parsePlayerId(options.player());
+        Platform platform = options.platform();
+        System.out.println("Searching " + platform.getDisplayName() + " for \"" + options.player() + "\"...");
+        List<Player> found = finder.search(platform, options.player());
+        Player match = PlayerApi.obviousMatch(found, options.player());
+        if (match != null) {
+            System.out.println("Found " + match.name() + " (" + ascii(PlayerSearchDialog.describe(match)) + ")");
+            System.out.println();
+            return match.id();
+        }
+        if (found.isEmpty()) {
+            System.err.println("Error: no " + platform.getDisplayName() + " player found named \"" + options.player() + "\".");
+            return null;
+        }
+        System.err.println("Several players match. Run again with the id of the right one:");
+        for (Player p : found) {
+            System.err.printf("  %-24s %s%s%n", p.name(), p.country().isEmpty() ? "" : p.country() + "  ", ascii(PlayerSearchDialog.describe(p)));
+        }
+        return null;
     }
 
     private static void printProfile(Result result) {

@@ -112,6 +112,11 @@ public final class MapFinder implements AutoCloseable {
         return new Result(settings, player, skill, rivals, picks, Instant.now());
     }
 
+    /** Players whose name contains the text on the platform, best ranked first; see {@link PlayerApi#search}. */
+    public List<Player> search(Platform platform, String name) throws IOException, InterruptedException {
+        return players.search(platform, name);
+    }
+
     /** Forgets the cached ranked lists, so the next {@link #find} fetches them again. */
     public void clearCache() {
         synchronized (cache) {
