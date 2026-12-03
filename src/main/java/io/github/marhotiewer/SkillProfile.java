@@ -32,16 +32,18 @@ public final class SkillProfile {
     private final double intercept;
     private final double slope;
     private final double ppScale;
+    private final double bestAccuracy;
     private final double[] sortedPp;
 
     private SkillProfile(double comfortFloor, double typical, double peak, double intercept, double slope,
-                         double ppScale, double[] sortedPp) {
+                         double ppScale, double bestAccuracy, double[] sortedPp) {
         this.comfortFloor = comfortFloor;
         this.typical = typical;
         this.peak = peak;
         this.intercept = intercept;
         this.slope = slope;
         this.ppScale = ppScale;
+        this.bestAccuracy = bestAccuracy;
         this.sortedPp = sortedPp;
     }
 
@@ -80,9 +82,13 @@ public final class SkillProfile {
             intercept = my - slope * mx;
         }
 
+        // the line is only trusted up to the best accuracy actually reached: far below the player's
+        // usual stars it would promise accuracies they never get
+        double best = model.stream().mapToDouble(Score::accuracy).max().orElse(0.995);
+
         double[] pp = scores.stream().mapToDouble(Score::pp).toArray();
         return new SkillProfile(floor, typical, peak, intercept, slope,
-                calibrate(byPp, mapsByKey), PpCalculator.sortDescending(pp));
+                calibrate(byPp, mapsByKey), best, PpCalculator.sortDescending(pp));
     }
 
     /**
@@ -125,9 +131,15 @@ public final class SkillProfile {
 
     public boolean hasScores() { return sortedPp.length > 0; }
 
-    /** Expected accuracy (0..1) on a map with these stars. */
+    /** How many ranked scores the profile was built from. */
+    public int scoreCount() { return sortedPp.length; }
+
+    /**
+     * Expected accuracy (0..1) on a map with these stars: the line through the top plays, never
+     * above the best accuracy among them.
+     */
     public double expectedAccuracy(double stars) {
-        return Math.max(0.6, Math.min(0.995, intercept + slope * stars));
+        return Math.max(0.6, Math.min(Math.min(0.995, bestAccuracy), intercept + slope * stars));
     }
 
     /** Expected pp on the map at the expected accuracy, calibrated to the live site. NaN if unknown. */

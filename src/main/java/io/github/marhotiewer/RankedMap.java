@@ -99,6 +99,11 @@ public record RankedMap(Platform platform, String leaderboardId, String hash, St
         return key.isEmpty() ? "" : "!bsr " + key;
     }
 
+    /** The cover image on BeatSaver's CDN (every published map has one there). */
+    public String coverUrl() {
+        return "https://cdn.beatsaver.com/" + hash.toLowerCase(Locale.ROOT) + ".jpg";
+    }
+
     public String beatSaverUrl() {
         return key.isEmpty() ? "https://beatsaver.com/?q=" + hash : "https://beatsaver.com/maps/" + key;
     }

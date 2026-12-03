@@ -46,11 +46,11 @@ public enum Category {
         this.description = description;
     }
 
-    public String getDisplayName() {
+    public String displayName() {
         return displayName;
     }
 
-    public String getDescription() {
+    public String description() {
         return description;
     }
 

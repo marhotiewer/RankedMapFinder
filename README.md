@@ -9,169 +9,173 @@ Built for the friend in the Discord call who picks the next map while the
 streamer plays: double-click a map and its `!bsr` request is on the clipboard,
 ready to paste in the stream chat.
 
-Use it with a simple dark GUI, or headless from the command line.
-
 <p align="center">
-  <img src="docs/screenshots/top-picks.png" width="820" alt="RankedMapFinder showing top picks">
+  <img src="docs/screenshots/maps.png" width="820" alt="Maps: top picks with expected accuracy, pp to gain and rivals">
 </p>
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/rival-maps.png" width="420" alt="Rival maps"></td>
-    <td align="center"><img src="docs/screenshots/context-menu.png" width="420" alt="Right-click menu on a map"></td>
+    <td align="center"><img src="docs/screenshots/overview.png" width="420" alt="Overview"></td>
+    <td align="center"><img src="docs/screenshots/rivals.png" width="420" alt="Rivals"></td>
   </tr>
   <tr>
-    <td align="center">Rival maps: what the players just above you beat you on</td>
-    <td align="center">Right-click a map to copy its !bsr, open it or hide it</td>
+    <td align="center">Comfort zone, pp to gain, the next rival and the ranked pool by stars</td>
+    <td align="center">The players ranked just above you, and the maps they beat you on</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/details.png" width="420" alt="Map details"></td>
+    <td align="center"><img src="docs/screenshots/search.png" width="420" alt="Find a player by name"></td>
+  </tr>
+  <tr>
+    <td align="center">Everything about a map, with the rivals ahead of you on it</td>
+    <td align="center">Find the player by name: no need to track down a profile link</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/menu.png" width="420" alt="Right-click menu"></td>
+    <td align="center"><img src="docs/screenshots/maps-light.png" width="420" alt="Light theme"></td>
+  </tr>
+  <tr>
+    <td align="center">Right-click to copy the request, open the map or hide it</td>
+    <td align="center">Light and dark themes with six accent colors</td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/screenshots/player-search.png" width="520" alt="Finding a player by name">
-  <br>Find the player by name: no need to track down their profile link
-</p>
+## Features
 
-## Build a release
+**Overview**
+- The player's accuracy, rank, country rank and pp, with a link to their profile.
+- Comfort zone: the star range they usually play, and the accuracy they can be expected to get there.
+- The most pp a single map can add, and how far it is to pass the next rival.
+- Ranked maps by star rating, played versus not played, with the comfort zone shaded.
+- The top picks right now: click one to copy its `!bsr`.
 
-- **On your machine:** in IntelliJ IDEA, run the *Build release jar* configuration.
-  It produces `target/RankedMapFinder.jar`: one self-contained jar with every
-  dependency inside. That single file is all someone needs; they only need
-  Java 21 or newer installed, and then double-click it.
-- **On GitHub:** go to *Actions → Release → Run workflow* and enter a version
-  (e.g. `1.0.0`). GitHub builds the jar and publishes it as a release named
-  `RankedMapFinder-1.0.0.jar`, with short instructions for whoever downloads it.
-  Pushing a tag such as `v1.0.0` does the same.
+**Maps**
 
-**Dark title bar:** FlatLaf uses a small native library for the dark Windows
-title bar. The jar's manifest enables native access, so this works
-automatically when the jar is double-clicked or run with `java -jar`.
+| List            | Shows                                                                      |
+|-----------------|----------------------------------------------------------------------------|
+| Top picks       | the best mix of pp to gain, rivals to beat, tech and well-liked maps       |
+| Rival maps      | maps the players ranked just above you have better scores on               |
+| Tech            | the highest BeatLeader tech ratings in your range                          |
+| Challenge       | harder than what you usually play, up to a star past your hardest top play |
+| Improve         | maps you played where your score is below what you usually get             |
+| Fan favourites  | the best voted maps (BeatLeader votes) in your range                       |
+| All             | every ranked map in your range                                             |
 
-**Developing in IntelliJ IDEA:** use the shared *RankedMapFinder* run
-configuration. It passes `--enable-native-access=ALL-UNNAMED` for the same
-reason. When started without it, the app skips the native part instead of
-triggering Java's "restricted method" warning, so no warning is printed either
-way.
+- Cover, difficulty, stars, tech rating, your accuracy, the expected accuracy, the pp to gain,
+  how many rivals beat you there, and why the map is suggested.
+- Search by song, artist, mapper or key; set the star range (*Your range* goes back to the
+  default); show only unplayed maps.
+- **Double-click a map** (or Ctrl+C) to copy `!bsr <key>`. Select several to copy them all.
+  Enter opens the details; Delete hides maps once they are played (*Show hidden* brings them back).
+- Right-click for BeatSaver, the leaderboard, the details, or to hide the map.
+- Hover a map for its BPM, NJS, notes per second, ratings, votes and your score.
+
+**Rivals**
+- The players ranked just above you, globally and in your country, with how far ahead they are,
+  their accuracy, how many maps they beat you on and the best one to match.
+- Select a rival to see every map they beat you on; double-click one to copy its request.
+
+**And more**
+- Choose the player on ScoreSaber or BeatLeader by searching their name (or paste an id or profile
+  link). Each ranking remembers its own player, and switching is one click in Settings.
+- *Refresh* reloads only the scores, so after a few plays the list catches up in seconds.
+- Opens instantly: the ranked list is saved and only fetched again after 6 hours (or with
+  *Fetch the ranked list now* in Settings). Without internet the saved list is used.
+- Activity log of everything that happened, including every copied request, plus notifications.
 
 ## Run
 
-### GUI
+Needs Java 21 or newer ([get Java](https://adoptium.net/temurin/releases/?version=21)).
 
-Double-click `RankedMapFinder.jar`, or run it without arguments
-(`java -jar RankedMapFinder.jar`).
+Double-click `RankedMapFinder.jar`, or run `java -jar RankedMapFinder.jar`.
 
-1. Type the player's name, pick the ranking to climb (ScoreSaber or
-   BeatLeader) and press *Find maps*. A list of every player with that name
-   opens, with their country, rank, pp and accuracy, so you can pick the right
-   one (double-click or *Choose*). *Search…* opens the same list at any time.
-   A profile link or player id works too, without the list. Everything is
-   remembered for next time.
-2. One progress bar walks through the three steps: the player's ranked scores,
-   the ranked map list, and the players ranked just above them. The first load
-   takes about half a minute; the ranked list is then kept for a few hours.
-3. Browse the tabs. Hover a map for its details (BPM, NJS, notes per second,
-   pass/acc/tech ratings, votes, your score). Click a column header to sort.
-4. **Double-click a map** (or press Ctrl+C) to copy `!bsr <key>`. Right-click
-   for BeatSaver, the leaderboard, the rivals' scores on it, or to hide it once
-   it has been played.
-5. After a few plays, press *Refresh*: only the scores are reloaded, so the
-   list catches up in seconds.
+If double-clicking shows a message that a newer Java is needed, Windows opens jar files with an
+old Java. Install [Java 21](https://adoptium.net/temurin/releases/?version=21) with its
+*Associate .jar* option, or right-click the jar, choose *Open with* and pick `javaw.exe` in your
+Java 21's `bin` folder.
 
-### The tabs
+1. Press **Choose player**, pick ScoreSaber or BeatLeader and type the player's name. Pick the
+   right one from the list (country, rank, pp and accuracy are shown).
+2. The player's scores, the ranked list and the rivals load (about half a minute the first time).
+3. Open **Maps**, pick a list, and double-click a map to copy its request.
 
-| Tab             | Shows                                                                     |
-|-----------------|---------------------------------------------------------------------------|
-| Top picks       | the best mix of pp to gain, rivals to beat, tech and well-liked maps      |
-| Rival maps      | maps the players ranked just above you have better scores on              |
-| Tech            | the highest BeatLeader tech ratings in your range                         |
-| Challenge       | harder than what you usually play, up to a star past your hardest top play|
-| Improve         | maps you played where your score is below what you usually get            |
-| Fan favourites  | the best voted maps (BeatLeader votes) in your range                      |
-| All             | every ranked map in your range                                            |
-
-The columns:
-
-- **You / Expected**: your accuracy on the map, and the accuracy you can be
-  expected to get there (a line through your top plays' accuracy against stars).
-- **+pp**: how much your *total* pp grows with the expected score. Scores are
-  weighted (each next one counts 0.965×), so a play only adds a lot when it
-  lands high in your list.
-- **Rivals**: how many of the players ranked above you beat your score there.
-  The reason says what matching the best of them is worth and how many rivals
-  that would pass.
-
-**Star range:** by default from your comfort floor (a quarter of your top 50
-plays are below it) to one star past your hardest top play. Change it with the
-two star boxes; a refresh keeps your choice.
-
-### Command line
-
-Pass arguments and it runs headless, without a window:
-
-```
-java -jar RankedMapFinder.jar -p "YourName" -c rivals -n 10
-```
-
-| Option                     | Meaning                                                           |
-|----------------------------|-------------------------------------------------------------------|
-| `-p`, `--player <name\|id\|link>` | player name, or ScoreSaber/BeatLeader id or profile link (required). A name is searched: one match (or one exact match) is used, otherwise the matches are listed with their ids |
-| `-b`, `--beatleader`       | use the BeatLeader ranking (default: ScoreSaber)                  |
-| `-c`, `--category <name>`  | `top-picks` (default), `rivals`, `tech`, `challenge`, `improve`, `fan-favourites` or `all` |
-| `-n`, `--count <n>`        | how many maps to list (default 25)                                |
-| `-r`, `--rivals <g>,<c>`   | players above you to compare with, globally and in your country (default `5,5`) |
-| `--min-stars <stars>`      | lowest stars to suggest (default: your comfort floor)             |
-| `--max-stars <stars>`      | highest stars to suggest (default: hardest top play + 1)          |
-| `-u`, `--unplayed`         | only maps the player has not played                               |
-| `-h`, `--help`             | show help                                                         |
-
-Exit code: `0` success, `1` an error occurred, `2` invalid arguments.
+Everything the app keeps (settings, saved ranked lists, cover thumbnails) lives in one folder:
+`%APPDATA%\RankedMapFinder` on Windows, `~/Library/Application Support/RankedMapFinder` on macOS
+and `~/.local/share/RankedMapFinder` on Linux. Settings → *App data* opens it. Delete the folder
+to reset the app.
 
 ## How the pp is calculated
 
+- **Expected accuracy:** a line through the accuracy of the player's top plays against their
+  stars, never above the best accuracy among those plays.
 - **ScoreSaber:** stars × 42.117 × the accuracy curve. This matches the site exactly.
-- **BeatLeader:** pass, acc and tech pp from the map's three ratings, as in the
-  open source BeatLeader server. The live site can differ a few percent, so the
-  result is scaled by how the formula compares with the player's own scores.
-- For a map already played, the expected score is scaled from the real pp of
-  that score, so a score that is already as good as expected never shows a gain.
-- Matching a rival is worth exactly the pp the rival got.
+- **BeatLeader:** pass, acc and tech pp from the map's three ratings, as in the open source
+  BeatLeader server. The live site can differ a few percent, so the result is scaled by how the
+  formula compares with the player's own scores.
+- **+pp** is how much the *total* pp grows. Scores are weighted (each next one counts 0.965×),
+  so a play only adds a lot when it lands high in the list. For a map already played, the
+  expected score is scaled from the real pp of that score, so a score that is already as good as
+  expected never shows a gain. Matching a rival is worth exactly the pp the rival got.
+- **Star range:** by default from the comfort floor (a quarter of the top 50 plays are below it)
+  to one star past the hardest top play.
 
-When ScoreSaber is the ranking, BeatLeader's tech ratings, NJS, notes per
-second, map style and votes are added to the same difficulty where it is ranked
-on both, so the Tech and Fan favourites tabs work for ScoreSaber too.
+When ScoreSaber is the ranking, BeatLeader's tech ratings, NJS, notes per second, map style and
+votes are added to the same difficulty where it is ranked on both, so the Tech and Fan favourites
+lists work for ScoreSaber too.
 
-## Speed
+## Speed and politeness
 
-All requests are polite: at most 5 per second per site, several at the same
-time. Every request has a hard deadline and is retried if it stalls, and when
-ScoreSaber or BeatLeader asks to slow down, the app pauses that site for as long
-as it asks (showing a countdown) and continues at a lower rate.
+At most 5 requests per second per site, several at the same time. Every request has a hard
+deadline and is retried if it stalls, and when ScoreSaber or BeatLeader asks to slow down, the
+app pauses that site for as long as it asks (showing a countdown) and continues more slowly.
+
+## Build a release
+
+- **On your machine:** in IntelliJ IDEA, run the *Build release jar* configuration, or run
+  `mvn clean package`. It runs the tests and produces `target/RankedMapFinder.jar`: one
+  self-contained jar with every dependency inside.
+- **On GitHub:** go to *Actions → Release → Run workflow* and enter a version (e.g. `2.1.0`).
+  GitHub builds and tests the jar with that version built in (the app shows it in the sidebar)
+  and publishes it as `RankedMapFinder-2.1.0.jar`. Pushing a tag such as `v2.1.0` does the same.
+  Every push and pull request is built and tested by the *Build* workflow.
+- **Version:** builds on your machine use `<revision>` in `pom.xml`; keep it at the version of the
+  next release.
+
+**Old Java:** the jar starts with a tiny launcher compiled for Java 8, so on an older Java it
+shows a clear message asking for Java 21 instead of failing silently.
+
+**Dark title bar:** FlatLaf uses a small native library for the dark Windows title bar. On
+Java 21 to 23 it just works. Java 24 and newer warn about such libraries unless native access is
+enabled: the jar's manifest enables it, so it works when the jar is double-clicked or run with
+`java -jar`, and the shared *RankedMapFinder* IntelliJ run configuration passes
+`--enable-native-access=ALL-UNNAMED`. Started any other way on Java 24 or newer, the app skips the
+native library (and the dark title bar) instead of printing Java's "restricted method" warning.
 
 ## Using the classes in other projects
 
-These classes are self-contained and can be copied on their own (along with
-what they depend on):
+The engine is a set of small classes in `io.github.marhotiewer`, independent of the GUI:
 
-| Class           | Does                                                            | Depends on                     |
-|-----------------|-----------------------------------------------------------------|--------------------------------|
-| `ApiClient`     | polite, rate-limited JSON GETs, many at once                    | Jackson                        |
-| `RankedMapList` | every ranked difficulty of ScoreSaber or BeatLeader             | `ApiClient`, `RankedMap`, `Json` |
-| `PlayerApi`     | player search, profiles, ranked scores, players ranked above someone | `ApiClient`, `RankedMap`, `Json` |
-| `PpCalculator`  | ScoreSaber/BeatLeader pp and the weighted total gain of a score | `RankedMap`                    |
-| `SkillProfile`  | star range and expected accuracy from a player's scores         | `PpCalculator`, `PlayerApi`    |
-| `LinkOpener`    | open a web page in the default browser                          | nothing                        |
+| Class             | Does                                                                 | Depends on                       |
+|-------------------|----------------------------------------------------------------------|----------------------------------|
+| `ApiClient`       | polite, rate-limited JSON GETs, many at once                         | Jackson                          |
+| `RankedMapList`   | every ranked difficulty of ScoreSaber or BeatLeader                  | `ApiClient`, `RankedMap`, `Json` |
+| `RankedMap`       | one ranked difficulty: stars, ratings, BPM, NJS, votes, cover        | `Platform`                       |
+| `RankedListCache` | save and load a ranked list as JSON                                  | Jackson, `AppPaths`              |
+| `PlayerApi`       | player search, profiles, ranked scores, players ranked above someone | `ApiClient`, `RankedMap`, `Json` |
+| `PpCalculator`    | ScoreSaber/BeatLeader pp and the weighted total gain of a score      | `RankedMap`                      |
+| `SkillProfile`    | star range and expected accuracy from a player's scores              | `PpCalculator`, `PlayerApi`      |
+| `MapFinder`       | loads everything for one player and scores every map                 | all of the above                 |
+| `Category`        | picks, sorts and explains the maps of each list                      | `MapFinder`                      |
+| `LinkOpener`      | open a web page in the default browser                               | nothing                          |
+| `FolderOpener`    | open a folder in Explorer, Finder or the file manager                | nothing                          |
 
-On top of these, `MapFinder` loads everything for one player and `Category`
-picks, sorts and explains the maps of each tab. The front ends are `Main`
-(entry point and command line) and the Swing GUI (`MainWindow`, `PlayerSearchDialog` and `Ui`, using
-the dark FlatLaf theme).
+The app is built on top of them: `Main` starts the Swing app in `io.github.marhotiewer.gui`
+(FlatLaf with the Inter font).
 
-All long-running methods follow the same rules, which makes them easy to put
-behind a GUI:
+All long-running methods follow the same rules, which makes them easy to put behind a GUI:
 
-- they take an optional progress listener (`null` for none) that reports
-  `done / total` counts, ready for a progress bar;
-- callbacks run on the calling thread, so run the work on a background thread
-  and hop to the UI thread inside the callback (`SwingUtilities.invokeLater`,
-  `Platform.runLater`, ...);
+- they take an optional progress listener (`null` for none) that reports `done / total` counts;
+- callbacks run on the calling thread, so run the work on a background thread and hop to the
+  UI thread inside the callback (in Swing: `SwingUtilities.invokeLater`);
 - an exception thrown by a listener never breaks the work;
 - interrupting the thread cancels the work with an `InterruptedException`.

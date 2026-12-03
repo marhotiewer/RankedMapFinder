@@ -37,8 +37,13 @@ public final class MapFinder implements AutoCloseable {
     private static final int RANKED_LIST_HOURS = 6;
     private static final int RIVAL_TOP_PLAYS = 200;
 
-    /** What to load. Rival counts may be 0. */
-    public record Settings(Platform platform, String playerId, int globalRivals, int countryRivals) { }
+    /**
+     * What to load. Rival counts may be 0.
+     *
+     * @param refreshRankedList fetch the ranked list again even if the saved one is still fresh
+     */
+    public record Request(Platform platform, String playerId, int globalRivals, int countryRivals,
+                          boolean refreshRankedList) { }
 
     /** Receives progress; every method has a default, so implement only what you show. */
     public interface ProgressListener {
@@ -73,43 +78,46 @@ public final class MapFinder implements AutoCloseable {
         }
     }
 
-    /** Everything one {@link #find} call loaded. */
-    public record Result(Settings settings, Player player, SkillProfile skill, List<Player> rivals,
-                         List<Pick> picks, Instant loadedAt) { }
-
-    private record CachedList(List<RankedMap> maps, Instant loadedAt) { }
+    /**
+     * Everything one {@link #find} call loaded.
+     *
+     * @param rankedListAt when the ranked list was fetched (it may come from the disk cache)
+     */
+    public record Result(Request request, Player player, SkillProfile skill, List<Player> rivals,
+                         List<Pick> picks, Instant loadedAt, Instant rankedListAt) { }
 
     private final ApiClient api = new ApiClient();
     private final PlayerApi players = new PlayerApi(api);
     private final RankedMapList rankedMaps = new RankedMapList(api);
-    private final Map<Platform, CachedList> cache = new EnumMap<>(Platform.class);
+    private final Map<Platform, RankedListCache.Snapshot> cache = new EnumMap<>(Platform.class);
 
     /** Loads the player, the ranked maps and the rivals, and builds a pick per ranked difficulty. */
-    public Result find(Settings settings, ProgressListener listener) throws IOException, InterruptedException {
+    public Result find(Request request, ProgressListener listener) throws IOException, InterruptedException {
         ProgressListener progress = listener != null ? listener : new ProgressListener() { };
         api.setRateLimitListener((host, seconds) -> safe(() -> progress.onRateLimited(host, seconds)));
         ApiClient.ProgressListener pages = (done, total) -> safe(() -> progress.onProgress(done, total));
 
         // 1) the player
         safe(() -> progress.onStep(1, "Loading the profile and ranked scores"));
-        Player player = players.player(settings.platform(), settings.playerId());
+        Player player = players.player(request.platform(), request.playerId());
         safe(() -> progress.onStep(1, "Loading " + player.name() + "'s ranked scores"));
         List<Score> scores = players.rankedScores(player, 0, pages);
 
         // 2) the ranked maps
-        safe(() -> progress.onStep(2, "Fetching the " + settings.platform().getDisplayName() + " ranked maps"));
-        List<RankedMap> maps = rankedList(settings.platform(), progress, pages);
+        safe(() -> progress.onStep(2, "Fetching the " + request.platform().displayName() + " ranked maps"));
+        RankedListCache.Snapshot list = rankedList(request.platform(), request.refreshRankedList(), progress, pages);
+        List<RankedMap> maps = list.maps();
         Map<String, RankedMap> byKey = new HashMap<>();
         for (RankedMap m : maps) byKey.put(m.mapKey(), m);
         SkillProfile skill = SkillProfile.of(scores, byKey);
 
         // 3) the rivals
         safe(() -> progress.onStep(3, "Looking at the players ranked above " + player.name()));
-        List<Player> rivals = rivals(player, settings);
+        List<Player> rivals = rivals(player, request);
         Map<Player, List<Score>> rivalScores = rivalScores(rivals, pages);
 
         List<Pick> picks = buildPicks(maps, player, scores, skill, rivalScores);
-        return new Result(settings, player, skill, rivals, picks, Instant.now());
+        return new Result(request, player, skill, rivals, picks, Instant.now(), list.fetchedAt());
     }
 
     /** Players whose name contains the text on the platform, best ranked first; see {@link PlayerApi#search}. */
@@ -117,12 +125,6 @@ public final class MapFinder implements AutoCloseable {
         return players.search(platform, name);
     }
 
-    /** Forgets the cached ranked lists, so the next {@link #find} fetches them again. */
-    public void clearCache() {
-        synchronized (cache) {
-            cache.clear();
-        }
-    }
 
     @Override
     public void close() {
@@ -131,15 +133,32 @@ public final class MapFinder implements AutoCloseable {
 
     // ---------------------------------------------------------------- loading
 
-    private List<RankedMap> rankedList(Platform platform, ProgressListener progress, ApiClient.ProgressListener pages)
+    /**
+     * The platform's ranked list: from memory or the disk cache while it is younger than
+     * {@value #RANKED_LIST_HOURS} hours, otherwise fetched again and saved. When fetching fails
+     * (offline, site down), an older saved list is used rather than failing.
+     */
+    private RankedListCache.Snapshot rankedList(Platform platform, boolean refresh, ProgressListener progress,
+                                                ApiClient.ProgressListener pages)
             throws IOException, InterruptedException {
+        RankedListCache.Snapshot saved;
         synchronized (cache) {
-            CachedList cached = cache.get(platform);
-            if (cached != null && cached.loadedAt().plus(Duration.ofHours(RANKED_LIST_HOURS)).isAfter(Instant.now())) {
-                return cached.maps();
-            }
+            saved = cache.get(platform);
         }
-        List<RankedMap> maps = rankedMaps.fetch(platform, pages);
+        if (saved == null) saved = RankedListCache.load(AppPaths.rankedListFile(platform), platform).orElse(null);
+        if (saved != null && !refresh && saved.fetchedAt().plus(Duration.ofHours(RANKED_LIST_HOURS)).isAfter(Instant.now())) {
+            remember(saved);
+            return saved;
+        }
+
+        List<RankedMap> maps;
+        try {
+            maps = rankedMaps.fetch(platform, pages);
+        } catch (IOException e) {
+            if (saved == null) throw e;
+            remember(saved);
+            return saved; // offline: the older list is better than nothing
+        }
         if (platform == Platform.SCORESABER) {
             // BeatLeader's ratings, NJS, style and votes make ScoreSaber maps easier to choose from
             safe(() -> progress.onStep(2, "Fetching the BeatLeader ratings of the ranked maps"));
@@ -149,13 +168,23 @@ public final class MapFinder implements AutoCloseable {
                 // nice to have only: the ScoreSaber maps work without it
             }
         }
-        synchronized (cache) {
-            cache.put(platform, new CachedList(maps, Instant.now()));
+        RankedListCache.Snapshot fresh = new RankedListCache.Snapshot(platform, Instant.now(), List.copyOf(maps));
+        remember(fresh);
+        try {
+            RankedListCache.save(AppPaths.rankedListFile(platform), fresh);
+        } catch (IOException e) {
+            // fetched again next start; nothing else is lost
         }
-        return maps;
+        return fresh;
     }
 
-    private List<Player> rivals(Player player, Settings settings) throws IOException, InterruptedException {
+    private void remember(RankedListCache.Snapshot snapshot) {
+        synchronized (cache) {
+            cache.put(snapshot.platform(), snapshot);
+        }
+    }
+
+    private List<Player> rivals(Player player, Request settings) throws IOException, InterruptedException {
         Map<String, Player> unique = new LinkedHashMap<>();
         for (Player p : players.playersAbove(player, settings.globalRivals(), false)) unique.put(p.id(), p);
         for (Player p : players.playersAbove(player, settings.countryRivals(), true)) unique.putIfAbsent(p.id(), p);

@@ -16,11 +16,11 @@ public enum Platform {
         this.shortName = shortName;
     }
 
-    public String getDisplayName() {
+    public String displayName() {
         return displayName;
     }
 
-    public String getShortName() {
+    public String shortName() {
         return shortName;
     }
 

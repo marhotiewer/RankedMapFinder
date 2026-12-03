@@ -6,12 +6,16 @@
 
     <groupId>io.github.marhotiewer</groupId>
     <artifactId>RankedMapFinder</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <!-- set it here for builds on your machine; the Release workflow passes its own with -Drevision=... -->
+    <version>${revision}</version>
+    <name>RankedMapFinder</name>
 
     <properties>
+        <revision>2.0.0</revision>
         <!-- the code only needs Java 21, so friends on any Java 21+ can run the jar -->
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <junit.version>6.1.3</junit.version>
     </properties>
 
     <dependencies>
@@ -25,10 +29,70 @@
             <artifactId>flatlaf</artifactId>
             <version>3.8</version>
         </dependency>
+        <!-- the Inter typeface, so the GUI looks the same on Windows, macOS and Linux -->
+        <dependency>
+            <groupId>com.formdev</groupId>
+            <artifactId>flatlaf-fonts-inter</artifactId>
+            <version>4.1</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <!-- Everything is Java 21, except Launcher (src/launcher/java): it is compiled for Java 8 so that an old
+                 Java (often the one Windows uses for double-clicked jars) can run it and explain that Java 21 is
+                 needed, instead of failing silently. It is compiled by Ant's javac rather than a second
+                 maven-compiler-plugin execution, because IntelliJ applies the release of any compiler execution
+                 to the whole module, which would make it compile the app for Java 8. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>launcher-for-old-java</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <javac srcdir="${project.basedir}/src/launcher/java" destdir="${project.build.outputDirectory}"
+                                       release="8" encoding="UTF-8" debug="true" includeantruntime="false">
+                                    <compilerarg value="-Xlint:-options"/> <!-- "release 8 is obsolete": on purpose -->
+                                </javac>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.6.1</version>
+                <configuration>
+                    <!-- the tests never open a window -->
+                    <argLine>-Djava.awt.headless=true</argLine>
+                </configuration>
+            </plugin>
+            <!-- Maven first builds a plain jar of the app's own classes, which the shade plugin below turns into
+                 the runnable one. Keep that intermediate jar in target/build-steps, so target/ only holds the
+                 jar to run and share. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <version>3.4.2</version>
+                <configuration>
+                    <outputDirectory>${project.build.directory}/build-steps</outputDirectory>
+                </configuration>
+            </plugin>
             <!-- `mvn package` builds target/RankedMapFinder.jar: one runnable jar including all dependencies -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -45,10 +109,12 @@
                             <createDependencyReducedPom>false</createDependencyReducedPom>
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>io.github.marhotiewer.Main</mainClass>
+                                    <mainClass>io.github.marhotiewer.Launcher</mainClass>
                                     <manifestEntries>
                                         <!-- FlatLaf loads a small native library (e.g. for the dark Windows title bar) -->
                                         <Enable-Native-Access>ALL-UNNAMED</Enable-Native-Access>
+                                        <Implementation-Title>RankedMapFinder</Implementation-Title>
+                                        <Implementation-Version>${project.version}</Implementation-Version>
                                     </manifestEntries>
                                 </transformer>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
@@ -65,8 +131,15 @@
                                         <exclude>META-INF/versions/*/module-info.class</exclude>
                                     </excludes>
                                 </filter>
-                                <!-- Every dependency ships the same Apache 2.0 LICENSE: keep FlatLaf's copy only.
+                                <!-- Every dependency ships the same Apache 2.0 LICENSE: keep FlatLaf's copy only (the Inter
+                                     font's own license, com/formdev/flatlaf/fonts/inter/LICENSE.txt, is kept as well).
                                      jackson-core's NOTICE contains everything the other Jackson NOTICEs say: keep only that one. -->
+                                <filter>
+                                    <artifact>com.formdev:flatlaf-fonts-inter</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/LICENSE</exclude>
+                                    </excludes>
+                                </filter>
                                 <filter>
                                     <artifact>com.fasterxml.jackson.core:jackson-core</artifact>
                                     <excludes>

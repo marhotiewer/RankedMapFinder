@@ -69,7 +69,7 @@ public final class ApiClient implements AutoCloseable {
     private static final int REQUESTS_PER_SECOND = 5;       // per host: be polite to the APIs
     private static final Duration REQUEST_DEADLINE = Duration.ofSeconds(30); // whole request, body included
     private static final Duration MAX_RATE_LIMIT_WAIT = Duration.ofSeconds(90);
-    private static final String USER_AGENT = "RankedMapFinder/1.0";
+    private static final String USER_AGENT = AppPaths.USER_AGENT;
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<String, RateLimiter> limiters = new ConcurrentHashMap<>();
